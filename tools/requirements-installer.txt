@@ -1,0 +1,6 @@
+# Packages of the release's bundled Python 3.14.9 (tools/make_release.py): what the installer steps import.
+# numpy: recomp/gen.py. lz4: recomp/nso.py, tools/shader_census.py. No cryptography: nothing is decrypted.
+# fonttools: tools/button_icons.py (make_romfs_patches.py --prompts).
+numpy==2.5.4
+lz4==4.4.5
+fonttools==4.68.0

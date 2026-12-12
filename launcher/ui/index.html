@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Horimist</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="motion-system">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-min" viewBox="0 0 24 24"><path d="M5 12h14" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 012-2h4l2 2h7a2 2 0 012 2v8a2 2 0 01-2 2h-13a2 2 0 01-2-2z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-6.5 8 6.5V19a1.5 1.5 0 01-1.5 1.5H15v-6H9v6H5.5A1.5 1.5 0 014 19z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4.5h11l3.5 3.5v11.5H5z M8 4.5v5h7v-5 M8 19.5v-6h8v6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="i-disk" viewBox="0 0 24 24"><path d="M3.5 13.5l2.6-7.2A1.5 1.5 0 017.5 5.3h9a1.5 1.5 0 011.4 1l2.6 7.2v4.7a1.5 1.5 0 01-1.5 1.5H5a1.5 1.5 0 01-1.5-1.5z M3.5 13.5h17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M5 8.5h3.2a2.3 2.3 0 114.6 0H16v3.2a2.3 2.3 0 110 4.6V19.5H12.8a2.3 2.3 0 10-4.6 0H5v-3.2a2.3 2.3 0 100-4.6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5l1.9 5.6 5.6 1.9-5.6 1.9L12 18.5l-1.9-5.6L4.5 11l5.6-1.9z M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-figure" viewBox="0 0 24 24"><circle cx="12" cy="6.5" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 20v-5.5a4 4 0 018 0V20 M5.5 20.5h13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M5.6 18.4l1.6-1.6M16.8 7.2l1.6-1.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="12" r="3.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M11.5 12H20m-3 0v3m-3-3v2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="18" cy="12" r="1.5" fill="currentColor"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.4 5 5.4.7-4 3.8 1 5.4L12 16.3 7.2 19l1-5.4-4-3.8 5.4-.7z" fill="currentColor"/></symbol>
+  <symbol id="i-log" viewBox="0 0 24 24"><path d="M6 4.5h9l3 3v12H6z M9 11h6M9 14h6M9 17h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+  <symbol id="i-emblem" viewBox="0 0 96 96">
+    <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="48" cy="48" r="44" stroke-width="1.5" opacity=".5"/>
+      <circle cx="48" cy="48" r="36" stroke-width="1" opacity=".3" stroke-dasharray="2 4"/>
+      <path d="M24 50h48c-3 4-9 6-13 6l-4 9-5-4-4 10-4-8-5 5-3-9c-5-1-8-4-10-9z" stroke-width="2"/>
+      <path d="M33 50c2-6 7-9 12-9 3-5 11-6 15-1 5 0 9 4 10 10" stroke-width="2"/>
+      <path d="M48 20v8M44 24h8" stroke-width="1.6"/>
+    </g>
+  </symbol>
+  <symbol id="i-mark" viewBox="0 0 24 24">
+    <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6">
+      <circle cx="12" cy="12" r="10.5" opacity=".6"/>
+      <path d="M5.5 12.5h13c-1 1.4-2.6 1.8-3.6 1.8l-1.4 3-1.5-1.2-1.3 2.6-1.1-2.3-1.4 1.2-.8-2.6c-1.4-.4-2.1-1.2-2.9-2.5z"/>
+      <path d="M8.5 12.5c.6-1.7 2-2.5 3.3-2.5.9-1.3 3-1.5 4-.2 1.3 0 2.3 1.1 2.6 2.7"/>
+    </g>
+  </symbol>
+</defs></svg>
+
+<div class="win">
+  <svg id="topo"></svg>
+  <div class="vignette"></div>
+  <div class="top" data-tauri-drag-region>
+    <div class="mark"><svg><use href="#i-mark"/></svg>Horimist</div>
+    <div class="right">
+      <div class="nav" id="nav" hidden></div>
+      <button class="wc" id="wmin" aria-label="Minimize"><svg><use href="#i-min"/></svg></button>
+      <button class="wc x" id="wclose" aria-label="Close"><svg><use href="#i-close"/></svg></button>
+    </div>
+  </div>
+  <div class="glass step" id="step" hidden><i id="stepn">1</i><span id="stepname"></span><span class="dots"><b></b><b></b><b></b></span></div>
+  <main id="pages"></main>
+  <div class="glass bar" id="bar"></div>
+</div>
+
+<script src="text.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

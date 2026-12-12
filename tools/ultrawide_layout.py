@@ -1,0 +1,294 @@
+# Adapted from MacNativeGames games/totk/scripts/ultrawide_layout.py @ 933b6a0 (MIT, Copyright (c) 2026
+# MacNativeGames contributors). Used by tools/make_romfs_patches.py --aspect.
+"""The game's UI layouts for a canvas of another shape than 16:9 (output_res = 3440x1440 or 1280x800 in totk.ini),
+edited in place in the decompressed UI/LayoutArchive/Common.Product.*.blarc (tools/make_romfs_patches.py --aspect).
+
+The game lays its UI out on a 1920x1080 grid and maps that grid onto the canvas, so on a 21:9 canvas every layout comes
+out 34% too wide and on a 16:10 one 11% too tall. Here each layout's root pane is scaled back to 16:9 on the stretched
+axis (scale x = 16/9 over the aspect when wider, scale y = the aspect over 16/9 when narrower).
+
+On a wider canvas that is all, apart from the world markers (MARKER_ROOT) and the speech balloons (BALLOON_PART): the
+whole interface, its full-screen backgrounds and fades included, stays in the middle 16:9. Horimist 1.0.0-rc1 dropped
+the list of panes that moved the HUD to the corners and stretched the backgrounds, because it came in part from the
+community TOTK-Ultrawide mod (GPL); it comes back once it is found again from our own captures. On a narrower canvas
+(tall_edits, tall_anim, our own captures at 16:10 and 4:3) the backgrounds take the screen's height and the HUD moves
+to its top and bottom edges. Checked against 1.2.1's Common.Product.110 and 1.4.3's Common.Product.140: every pane is
+found by name and every pane field and animation key holds the value the edit expects before it is written.
+"""
+import math
+import struct
+
+# BFLYT pane sections (pan1, pic1, txt1, ...): name at +12 (24 bytes), translate x / y at +44 / +48, scale x / y at +68 / +72,
+# size (width) at +76.
+PANE_MAGICS = (b'pan1', b'pic1', b'txt1', b'wnd1', b'bnd1', b'prt1', b'ali1', b'scr1')
+FIELD = {'x': 44, 'y': 48, 'scale_x': 68, 'scale_y': 72, 'w': 76, 'h': 80}
+
+# Layouts whose markers the game places over a point in the world (the lock-on arrow, the name of the item or character
+# in front of Link, enemy life bars and notices, speech balloons): the code moves a pane under the root to the target's
+# projected position in the 1920x1080 grid, which spans the whole canvas. Under a scaled root that position would be
+# scaled too, so the marker lands short of its target, toward the middle of the screen (at half the distance on 32:9).
+# Their root keeps scale 1 and the scale goes one level down instead, to the panes listed here: ones the code does not
+# move and no animation scales, so the markers keep their 16:9 proportions.
+MARKER_ROOT = {
+    'AttentionBalloon_00': ('C_Capture_00', 'N_InOut_00'),       # N_PosRoot_00 moves; N_InOut_00 animates y and alpha
+    'AttentionLockOn_00': ('N_Offset_00',),                       # N_PosRoot_00 moves; N_Offset_00 animates y
+    'EnemyInfo_00': ('Pa_EnemyLife_00', 'Pa_EnemyNotice_00'),     # the parts move; N_EnemyLifeArea_* stay screen-sized
+    'BalloonMessage_00': (),   # the speech balloon part is pooled: its scale goes inside, see BALLOON_PART
+    # The ability reticle (seen with Recall): N_App_00 moves to the target (a pane's own scale doesn't scale its
+    # position); its children's scales are animated. The bow and throw pointers stay centred.
+    'Pointer_00': ('N_App_00', 'N_Arrow_00', 'N_WeaponThrow_00'),
+    # The Recall gauge ring: N_Trans_00 moves to the object and the code sets its scale by distance, so the scale goes
+    # on the ring's pictures (mirrored, -1 as shipped; turned 0 or 180 degrees, so a scale on x stays undistorted).
+    'ModorecoGauge_00': ('P_Smoke_00', 'P_Sh_00') + tuple(f'P_{p}{s}_00' for p in ('Base', 'Glow', 'Main', 'MainLight',
+                                                                                 'BandLight') for s in 'LR'),
+}
+
+# Speech balloons are pooled: the game clones Pa_BalloonMessage_00 into Pa_BalloonMessage_%02d at run time, and the clones
+# don't keep a scale set on the template part pane, so they drew at full canvas width. The scale goes on the part
+# layout's top panes instead (their offset scaled with them, so they sit where a scaled root would put them); its
+# animations only key alpha, visibility and N_Loop_00's y. (pane, x, y) as shipped.
+BALLOON_PART = (('C_CaptureBase_00', 226.0, 20.0), ('N_InOut_00', 30.0, -10.0))
+
+def wide_edits(k):
+    """(layout, pane, field, value) for a canvas wider than 16:9, k = 16/9 over the aspect: the speech balloon part's
+    top panes take the root's scale and their offsets scale with them (BALLOON_PART)."""
+    return [e for pane, x, _ in BALLOON_PART for e in (('PaBalloonMessage_00', pane, 'scale_x', k),
+                                                       ('PaBalloonMessage_00', pane, 'x', x * k))]
+
+SYSTEM_MENUS = ('SystemLoadList_00', 'SystemOption_00', 'SystemSaveLoad_00')
+
+def tall_edits(k):
+    """(layout, pane, field, value) for a canvas narrower than 16:9: k = the aspect over 16/9 (the root's scale y),
+    h = how far a 1080-high layout's edge moves out in its own units (540 * (1 / k - 1))."""
+    h, tall = 540 * (1 / k - 1), 1 / k
+    out = [('AppAlbum_00', 'N_FadeInOut_00', 'scale_y', k), ('AppAlbum_00', 'N_Open_01', 'scale_y', tall),
+           *[('AppMenuOverlay_00', p, 'scale_y', k) for p in ('N_FadeInOut_00', 'N_FadeInOut_01', 'N_Icon_00',
+                                                               'N_TitleOne_01')],
+           ('CameraPointer_00', 'N_Type_01', 'scale_y', k),
+           # The camera's "save to the album?" window: N_InOut_00 takes the screen's height (below), so the photo's
+           # frame (N_AlbumPic_00) has the screen's shape, as the photo has. The compendium's square photos
+           # (N_PictureBook_00) and the album's question and buttons (N_AlbumCon_00) keep their proportions, and the
+           # question and the buttons move out by the frame's extra half height (319.5 of its 639).
+           *[('CameraSystemWindow_00', p, 'scale_y', k) for p in ('N_PictureBook_00', 'N_AlbumCon_00')],
+           ('CameraSystemWindow_00', 'T_TextAlbum_00', 'y', 380 + 319.5 * (tall - 1)),
+           *[('CameraSystemWindow_00', p, 'y', -396 - 319.5 * (tall - 1)) for p in ('Pa_BtnL_01', 'Pa_BtnR_01')],
+           *[('LoadingFade_00', p, 'scale_y', k) for p in ('Pa_IconPlayer_00', 'Pa_LargeDungeonMap_00',
+                                                            'Pa_LargeDungeonMap_01', 'Pa_Map_00', 'Pa_Map_01')],
+           *[('AppMap_00', f'N_BlurInOut_0{i}', 'scale_y', tall) for i in range(4)],
+           # The map's capture, its cut, backing and shadow are 1080 high, the height of a 16:9 layout: they take the
+           # screen's height, 1080 / k, so the map fills it instead of leaving black above and below (tall_anim
+           # does the same for the keys of AppMap_00_MiniMap that hold 1080)
+           *[('AppMap_00', pane, 'h', 1080 * tall) for pane in MAP_TALL + ('W_Shadow_00',)],
+           *[(layout, 'P_BG_00', 'scale_y', tall) for layout in ('AppOpenDemoWindow_00', 'GameOver_00', 'LoadingFade_00',
+                                                                 'PaLargeDungeonMap_00', 'PaRecipeCardList_00')],
+           ('LoadingFade_00', 'N_Base_00', 'scale_y', tall),
+           *[(layout, 'N_BG_00', 'scale_y', tall) for layout in ('AutoBuilder_00', 'OwnedHorseList_00', 'ShopMenu_00',
+                                                                 'StaffRoll_00')],
+           *[('CameraPointer_00', p, 'scale_y', tall) for p in ('N_InOutScope_00', 'Pa_CameraFocus_00', 'S_Scissor_00',
+                                                                 'W_Shadow_01')],
+           ('CameraSystemWindow_00', 'N_InOut_00', 'scale_y', tall), ('MessageLog_01', 'P_Capture_00', 'scale_y', tall),
+           *[(layout, 'N_SystemBG_00', 'scale_y', tall) for layout in ('SystemActionGuide_00',) + SYSTEM_MENUS],
+           *[e for pane, _, y in BALLOON_PART for e in (('PaBalloonMessage_00', pane, 'scale_y', k),
+                                                         ('PaBalloonMessage_00', pane, 'y', y * k))]]
+    # The HUD at the screen's top and bottom edges instead of the middle 16:9
+    out += [(name, 'RootPane', 'y', 540 * (1 - k)) for name in (
+        'AppAlbum_00', 'AppPictureBook_00', 'ChallengeLog_00', 'Challenge_00', 'InstantTipsWithPict_00', 'InstantTips_00',
+        'MiniGameTimer_00', 'NumDisplaySecond_00', 'NumDisplay_00', 'PickUpWin_00', 'PlayerStatus_00', 'Pouch_00',
+        'ShopMenu_00', 'SystemActionGuide_00') + SYSTEM_MENUS]
+    out += [(name, 'RootPane', 'y', -540 * (1 - k)) for name in (
+        'CtrlGuide_00', 'DoCommand_00', 'EnvironmentInfo_00', 'HorseGauge_00', 'MessageDialog_00', 'MessageLog_01',
+        'PauseMenuOverlay_00', 'SaveLoadIcon_00', 'TreasureFullShortCut_00',
+        # the clock an inn's choices show (05:00) under MessageDialog_00's list: it stayed in the middle 16:9 and was
+        # drawn over the list's last rows
+        'Time_00')]
+    out += [('AppAlbum_00', 'N_PicLoad_01', 'y', -540 * (1 - k)), ('AppMap_00', 'N_AllMapTime_00', 'y', -h),
+            ('AppMenuOverlay_00', 'A_Align_00', 'y', -(505 + h)), ('AppMenuOverlay_00', 'Pa_GuideLeft_00', 'y', -(505 + h)),
+            ('AppMenuOverlay_00', 'N_TitleTab_00', 'y', 491 + h),
+            ('LoadingFade_00', 'N_Logo_00', 'y', -h), ('LoadingFade_00', 'N_Sage_00', 'y', -477 - 2 * h),
+            ('LoadingFade_00', 'N_Status_00', 'y', h), ('LoadingFade_00', 'N_Tips_00', 'y', -(360 + h)),
+            ('Location_00', 'N_Large_00', 'y', 270 + h), ('Location_00', 'N_Small_00', 'y', -(395 + h)),
+            ('MessageLog_01', 'P_Capture_00', 'y', h),
+            ('PaExtraStaminaGauge_00', 'N_BasePattern_00', 'y', h), ('PaExtraStaminaGauge_00', 'N_GaugeMainPattern_00', 'y', h),
+            ('Pouch_00', 'N_Info_00', 'y', -h), ('Pouch_00', 'Pa_ExtraStamina_00', 'y', -h),
+            ('ShopMenu_00', 'A_AlignGuide_00', 'y', -(477 + h)),
+            *[(layout, 'N_SystemBG_00', 'y', -h) for layout in ('SystemActionGuide_00',) + SYSTEM_MENUS],
+            ('SystemLoadList_00', 'Pa_Guide_00', 'y', -(474 + h)), ('SystemOption_00', 'A_Guide_00', 'y', -(474 + h))]
+    return out
+
+# BFLAN animation targets: FLPA (pane SRT) translate y, FLTS (texture SRT) scale y
+FLPA_Y, FLTS_SY = 1, 4
+
+def anim_keys(blarc, lo, pane, tag, target):
+    """The absolute offsets of each key (frame, value, slope: 12 bytes) of the hermite curves of one pane, animation
+    tag (b'FLPA', b'FLTS') and target in the BFLAN at blarc[lo:], one list per curve. Found by walking the pai1 section,
+    so they hold in any version whose animation has that curve."""
+    if blarc[lo:lo + 4] != b'FLAN': raise SystemExit(f'{lo:#x}: not a BFLAN')
+    pos, out = lo + struct.unpack_from('<H', blarc, lo + 6)[0], []
+    for _ in range(struct.unpack_from('<H', blarc, lo + 0x10)[0]):
+        magic, size = bytes(blarc[pos:pos + 4]), struct.unpack_from('<I', blarc, pos + 4)[0]
+        if magic == b'pai1':
+            table = pos + struct.unpack_from('<I', blarc, pos + 16)[0]
+            for e in range(struct.unpack_from('<H', blarc, pos + 14)[0]):
+                eo = pos + struct.unpack_from('<I', blarc, table + 4 * e)[0]
+                if bytes(blarc[eo:eo + 28]).split(b'\0')[0].decode() != pane: continue
+                for t in range(blarc[eo + 28]):
+                    to = eo + struct.unpack_from('<I', blarc, eo + 32 + 4 * t)[0]
+                    if bytes(blarc[to:to + 4]) != tag: continue
+                    for g in range(blarc[to + 4]):
+                        go = to + struct.unpack_from('<I', blarc, to + 8 + 4 * g)[0]
+                        if blarc[go + 1] != target: continue
+                        if blarc[go + 2] != 2: raise SystemExit(f'{pane}: a {tag.decode()} curve that is not hermite')
+                        keys = go + struct.unpack_from('<I', blarc, go + 8)[0]
+                        out.append([keys + 12 * i for i in range(struct.unpack_from('<H', blarc, go + 4)[0])])
+        pos += size
+    return out
+
+# The map's panes that hold the 16:9 layout's height, 1080, in the layout and in the full map's keys of AppMap_00_MiniMap
+MAP_TALL = ('N_Cut_00', 'N_Capture_00', 'P_MapCapture_00', 'Black8_01')
+FLPA_SIZE_Y = 9   # BFLAN FLPA target: the pane's height
+
+def tall_anim(blarc, members, k, changed):
+    """The animation keys that hold positions or zooms on the screen's height, for a canvas narrower than 16:9."""
+    h = 540 * (1 / k - 1)
+    get = lambda at: struct.unpack_from('<f', blarc, at)[0]
+    put = lambda at, v: struct.pack_into('<f', blarc, at, v)
+    def anim(name):
+        member = f'anim/{name}.bflan'
+        if member not in members: raise SystemExit(f'{name}: no animation {member} in the archive')
+        changed.add(member)
+        return members[member][0]
+    # The minimap's four cut panes slide in on straight lines from 0 at frame 0 to y -360, the bottom of a 16:9 layout
+    # (hermite keys: the first one's slope is the end point); the end point moves with the screen's edge.
+    lo = anim('AppMap_00_MiniMap')
+    for pane in ('N_Cut_00', 'N_Cut_01', 'N_Cut_02', 'N_Cut_03'):
+        curves = anim_keys(blarc, lo, pane, b'FLPA', FLPA_Y)
+        if len(curves) != 1 or len(curves[0]) != 2: raise SystemExit(f'AppMap_00_MiniMap {pane}: {len(curves)} y curves')
+        k0, k1 = curves[0]
+        if not (get(k0) == 0 and get(k0 + 4) == 0 and abs(get(k0 + 8) + 360) < 1e-3 and get(k1) == 1 and
+                abs(get(k1 + 4) + 360) < 1e-3 and get(k1 + 8) == 0):
+            raise SystemExit(f'AppMap_00_MiniMap {pane}: not a line from 0 to y -360')
+        put(k0 + 8, -(360 + h)), put(k1 + 4, -(360 + h))
+    # The full map's height keys hold 1080 (the minimap shrinks the panes), and they win over the layout's sizes
+    found = 0
+    for pane in MAP_TALL:
+        for keys in anim_keys(blarc, lo, pane, b'FLPA', FLPA_SIZE_Y):
+            for key in keys:
+                if abs(get(key + 4) - 1080) < 1e-3: put(key + 4, 1080 / k); found += 1
+    if found < len(MAP_TALL): raise SystemExit(f'AppMap_00_MiniMap: {found} height keys of 1080, expected at least {len(MAP_TALL)}')
+    # The large place name of a discovery holds its height (285, then 260) in flat keys; they move to the top edge.
+    curves = anim_keys(blarc, anim('Location_00_IsDiscovery'), 'N_Large_00', b'FLPA', FLPA_Y)
+    values = [get(key + 4) for keys in curves for key in keys]
+    if len(curves) != 1 or values != [285, 285, 260]: raise SystemExit(f'Location_00_IsDiscovery N_Large_00: keys {values}')
+    for key in curves[0]: put(key + 4, get(key + 4) + h)
+    # The dragon's tears map icon zooms its picture to 1.08 and 1.28 in flat keys; on the stretched axis by 1 / k more.
+    curves = anim_keys(blarc, anim('PaMapIconDragonTears_00_Zoom'), 'P_Geoglyph_00', b'FLTS', FLTS_SY)
+    values = [round(get(key + 4), 4) for keys in curves for key in keys]
+    if len(curves) != 1 or values != [1.08, 1.28]: raise SystemExit(f'PaMapIconDragonTears_00_Zoom P_Geoglyph_00: keys {values}')
+    for key in curves[0]: put(key + 4, get(key + 4) / k)
+
+def panes(blarc, lo, hi):
+    """pane name -> absolute section offset, first occurrence, for the BFLYT at blarc[lo:hi]."""
+    assert blarc[lo:lo + 4] == b'FLYT', 'not a BFLYT'
+    head, count = struct.unpack_from('<H', blarc, lo + 6)[0], struct.unpack_from('<H', blarc, lo + 0x10)[0]
+    pos, out = lo + head, {}
+    for _ in range(count):
+        magic, size = bytes(blarc[pos:pos + 4]), struct.unpack_from('<I', blarc, pos + 4)[0]
+        if magic in PANE_MAGICS:
+            out.setdefault(bytes(blarc[pos + 12:pos + 36]).split(b'\0')[0].decode(), pos)
+        pos += size
+    assert pos <= hi
+    return out
+
+def find_pane(found, layout, name):
+    """The pane of that exact name (a version that renamed it stops the script)."""
+    if name not in found: raise SystemExit(f'{layout}: no pane {name}')
+    return found[name]
+
+def apply(blarc, members, width, height, hud_aspect=None, skipped=None):
+    """Edits blarc (bytearray) in place for a width x height canvas of another shape than 16:9. Returns the members it
+    changed. hud_aspect (wider canvases, make_romfs_patches.py --hud): checked, and without effect since 1.0.0-rc1:
+    the HUD stays in the middle 16:9 (see the module's text). A taller canvas has the HUD at the top and bottom edges.
+    skipped (a list, for a mod's archive: make_romfs_patches.py --archive): an edit whose layout, pane or shipped value
+    the archive does not have is left out and described in the list, instead of stopping the run. The mod changed that
+    part, so it keeps the mod's value; every other part gets its edit."""
+    if not all(isinstance(v, (int, float)) and math.isfinite(v) and v > 0 for v in (width, height)):
+        raise ValueError('canvas dimensions must be positive and finite')
+    if hud_aspect is not None:
+        if not math.isfinite(hud_aspect) or hud_aspect < 16 / 9:
+            raise ValueError('HUD aspect must be finite and at least 16:9')
+        # Runtime treats caps within one percent of the canvas as full width.
+        if hud_aspect >= width / height * 0.99: hud_aspect = None
+    wide = width / height > 16 / 9
+    k = (16 / 9) / (width / height) if wide else (width / height) / (16 / 9)
+    assert k < 1, 'only for canvases of another shape than 16:9'
+    root_scale = 'scale_x' if wide else 'scale_y'
+    changed, layouts = set(), {}
+    def stop(message):
+        """A check that failed: stops the run for the game's archive, is listed and skipped for a mod's."""
+        if skipped is None: raise SystemExit(message)
+        skipped.append(message)
+    unknown = sorted(n for n in MARKER_ROOT if f'blyt/{n}.bflyt' not in members)
+    if unknown and skipped is None: raise SystemExit(f'MARKER_ROOT names no layout: {unknown}')
+    def pane_offset(layout, pane):
+        """The pane's section offset, or None (after stop) when the archive has no such layout or pane."""
+        member = f'blyt/{layout}.bflyt'
+        if member not in members: return stop(f'{layout}: no layout {member} in the archive')
+        if member not in layouts: layouts[member] = panes(blarc, *members[member])
+        if pane not in layouts[member]: return stop(f'{layout}: no pane {pane}')
+        return layouts[member][pane]
+    def mark(layout):
+        changed.add(f'blyt/{layout}.bflyt')
+    for member in sorted(m for m in members if m.startswith('blyt/') and m.endswith('.bflyt')):
+        if member[5:-6] in MARKER_ROOT:   # the root stays at 1, its listed panes take the scale
+            layout = member[5:-6]
+            found = []   # every pane is checked before any is written, so a mod's layout is edited whole or not at all
+            for pane in ('RootPane',) + MARKER_ROOT[layout]:
+                at = pane_offset(layout, pane)
+                if at is None: break
+                at += FIELD[root_scale]
+                have = struct.unpack_from('<f', blarc, at)[0]
+                if abs(abs(have) - 1.0) > 1e-3:
+                    stop(f'{layout} {pane} {root_scale}: {have}, expected ±1.0')
+                    break
+                found.append((pane, at, have))
+            else:
+                for pane, at, have in found:
+                    if pane != 'RootPane': struct.pack_into('<f', blarc, at, k * have)   # mirrored panes stay mirrored
+                mark(layout)
+            continue
+        at = pane_offset(member[5:-6], 'RootPane')
+        if at is None: continue
+        at += FIELD[root_scale]
+        have = struct.unpack_from('<f', blarc, at)[0]
+        if abs(have - 1.0) > 1e-3:
+            stop(f'{member[5:-6]} RootPane {root_scale}: {have}, expected 1.0')
+            continue
+        struct.pack_into('<f', blarc, at, k)
+        mark(member[5:-6])
+    # Every edit's value at k = 1 is the value the game ships (a scale of 1, the 16:9 position): checked before writing,
+    # so a version with other numbers stops here instead of getting wrong positions.
+    table = zip(wide_edits(k), wide_edits(1.0)) if wide else zip(tall_edits(k), tall_edits(1.0))
+    for (layout, pane, field, value), (_, _, _, shipped) in table:
+        at = pane_offset(layout, pane)
+        if at is None: continue
+        at += FIELD[field]
+        have = struct.unpack_from('<f', blarc, at)[0]
+        if abs(have - shipped) > 1e-3:
+            stop(f'{layout} {pane} {field}: {have}, expected {shipped}')
+            continue
+        struct.pack_into('<f', blarc, at, value)
+        mark(layout)
+    if not wide:
+        if skipped is None:
+            tall_anim(blarc, members, k, changed)
+        else:   # all-or-nothing on a copy: a mod's animations that fail a check keep the mod's keys
+            trial, trial_changed = bytearray(blarc), set()
+            try:
+                tall_anim(trial, members, k, trial_changed)
+            except SystemExit as e:
+                skipped.append(f'animations for a taller screen: {e}')
+            else:
+                blarc[:] = trial
+                changed |= trial_changed
+        return sorted(changed)
+    return sorted(changed)

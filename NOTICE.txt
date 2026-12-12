@@ -1,0 +1,6 @@
+Horimist is an unofficial fan project. It is not affiliated with, endorsed or sponsored by Nintendo.
+The Legend of Zelda and Tears of the Kingdom are trademarks of Nintendo. Horimist contains no game
+code or data: it works only with your own copy of the game, dumped from your own console.
+
+The project's own code is under the MIT License (LICENSE); third-party code keeps its own licence
+(THIRD_PARTY_NOTICES.md, licenses/).

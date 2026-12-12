@@ -1,0 +1,18 @@
+{
+  "_comment": "Content digest of each supported RomFS (tools/romfs_digest.py), computed from installs whose romfs.bin matched expected-v*.json.",
+  "1.1.0": {
+    "sha256": "a34d3f6a684dc7f03150ddfc38f44c80529f080834ad5b289e834819a56312da",
+    "files": 304469,
+    "bytes": 17025973039
+  },
+  "1.2.1": {
+    "sha256": "821ce1df1e79bcdb31942e1f63371a75de859c82d5a226415740e38780f162eb",
+    "files": 304473,
+    "bytes": 17026128909
+  },
+  "1.4.3": {
+    "sha256": "ddf937d9591dd41a36e6939f89b8d80f38f7a8bc9beedf7d753bd4d272068b3d",
+    "files": 304243,
+    "bytes": 17026725026
+  }
+}

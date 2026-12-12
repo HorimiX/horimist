@@ -1,0 +1,42 @@
+#version 450
+// The blurred game behind the F1 menu (runtime/vk_blur.c): one direction of a separable Gaussian blur. The first pass
+// reads the game's picture (its crop rectangle at offset) along x into a temporary image, the second reads that along y
+// into the output, which then takes the picture's place for the FSR 1 pass or the blit. The second pass also lowers
+// the saturation a little, as the menu prototype's backdrop does (CSS blur(10px) saturate(.8)).
+//
+// 21 bilinear taps a third of a sigma apart cover three sigmas on each side; the weights are the Gaussian's at the
+// tap's distance, normalised. Taps stay inside the crop rectangle, so black bars and borders never bleed in.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D src;
+layout(binding = 1, rgba16f) uniform writeonly image2D dst;
+layout(push_constant) uniform P {
+    ivec2 offset;      // the rectangle's corner in src (the crop in the first pass, 0 in the second)
+    ivec2 size;        // its size, the size of dst
+    vec2 dir;          // (1, 0) or (0, 1)
+    float sigma;       // in pixels; under 0.5 the pass copies
+    float saturation;  // 1 = unchanged
+} pc;
+
+const float LUMA_R = 0.2126, LUMA_G = 0.7152, LUMA_B = 0.0722;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= pc.size.x || p.y >= pc.size.y) return;
+    vec2 tex = vec2(textureSize(src, 0));
+    vec2 lo = vec2(pc.offset) + 0.5, hi = vec2(pc.offset + pc.size) - 0.5;
+    vec2 at = vec2(pc.offset + p) + 0.5;
+    vec4 sum = vec4(0.0);
+    float wsum = 0.0;
+    float step_px = max(pc.sigma / 3.33, 0.0);
+    for (int i = -10; i <= 10; i++) {
+        float d = float(i) * step_px;
+        float w = pc.sigma >= 0.5 ? exp(-0.5 * (d / pc.sigma) * (d / pc.sigma)) : (i == 0 ? 1.0 : 0.0);
+        vec2 q = clamp(at + pc.dir * d, lo, hi);
+        sum += w * textureLod(src, q / tex, 0.0);
+        wsum += w;
+    }
+    vec4 c = sum / wsum;
+    float l = dot(c.rgb, vec3(LUMA_R, LUMA_G, LUMA_B));
+    c.rgb = mix(vec3(l), c.rgb, pc.saturation);
+    imageStore(dst, p, vec4(c.rgb, 1.0));
+}

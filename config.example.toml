@@ -1,0 +1,12 @@
+# Copy to config.local.toml (ignored by git) and point it at your own files.
+
+[input]
+# The game dumped from your own console with the update applied (nxdumptool): the ExeFS folder (main, main.npdm, rtld,
+# sdk, subsdk0) and the RomFS, as a folder or a raw image. 1.1.0, 1.2.1 and 1.4.3 are supported; the version is
+# identified by the hash of main. Nothing is decrypted.
+exefs = 'C:\Games\TotK\dump\ExeFS'
+romfs = 'C:\Games\TotK\dump\RomFS'
+
+[work]
+# Extracted files, generated C and builds go here. Allow about 60 GB.
+dir = 'build'

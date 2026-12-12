@@ -1,0 +1,94 @@
+#version 450
+// Colour adjustment on the present (runtime/vk_color.c): the game's picture, crop rectangle at offset, into an RGBA16F
+// image the FSR 1 pass or the blit then scales to the window. The picture is display-referred sRGB.
+//
+// In order:
+// 1. White balance, in linear light: temperature scales red up and blue down (or the reverse), tint scales green
+//    down (magenta) or up, and the three gains are divided by their Rec. 709 luma so brightness stays.
+// 2. Brightness, contrast around mid-grey and saturation against Rec. 709 luma: the order and ranges of STS78721's
+//    colour profiles (issue #136).
+// 3. Shadows and highlights: luma moves by up to 15 % of full scale, most at a quarter of the way up (shadows) or
+//    three quarters (highlights), not at all at black and white, and the colour scales with it, so hues stay.
+// 4. Vibrance: saturation weighted by how grey the colour is (1 - (max - min)), so muted colours gain most and
+//    strong ones little.
+// 5. The power curve (gamma).
+// 6. A colour vision deficiency correction ("daltonization", Fidaner, Lin and Ozguven, "Analysis of Color Blindness",
+//    2005): the colour as a protanope, deuteranope or tritanope sees it is simulated in linear light with the
+//    severity 1.0 matrices of Machado, Oliveira and Fernandes, "A Physiologically-based Model for Simulation of
+//    Color Vision Deficiency" (IEEE TVCG 2009), and the difference that is lost is added to the channels that person
+//    still tells apart (red's loss to green and blue; blue's loss to red and green).
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D src;
+layout(binding = 1, rgba16f) uniform writeonly image2D dst;
+layout(push_constant) uniform P {
+    ivec2 offset;   // the crop rectangle's corner in src
+    ivec2 size;     // its size, the size of dst
+    vec4 adj;       // brightness (added), contrast, saturation, gamma (exponent)
+    vec4 tone;      // temperature, tint, vibrance (-1..1), shadows (-1..1)
+    vec4 more;      // highlights (-1..1), colour vision correction (0 off, 1 protan, 2 deutan, 3 tritan), unused x2
+} pc;
+
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+vec3 to_linear(vec3 c) {
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), greaterThan(c, vec3(0.04045)));
+}
+
+vec3 to_srgb(vec3 c) {
+    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, greaterThan(c, vec3(0.0031308)));
+}
+
+// The severity 1.0 simulation matrices of Machado et al. 2009, Table 1, written row by row: GLSL fills a mat3 column by
+// column, so each is applied as v * M, which is the table's matrix times v.
+const mat3 SIM_PROTAN = mat3(0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882,
+                                       -0.048116, 1.051998);
+const mat3 SIM_DEUTAN = mat3(0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.011820,
+                                       0.042940, 0.968881);
+const mat3 SIM_TRITAN = mat3(1.255528, -0.076749, -0.178779, -0.078411, 0.930809, 0.147602, 0.004733,
+                                       0.691367, 0.303900);
+// Where the lost difference goes (Fidaner et al. 2005).
+const mat3 SHIFT_RED = mat3(0.0, 0.0, 0.0, 0.7, 1.0, 0.0, 0.7, 0.0, 1.0);
+const mat3 SHIFT_BLUE = mat3(1.0, 0.0, 0.7, 0.0, 1.0, 0.7, 0.0, 0.0, 0.0);
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, pc.size))) return;
+    vec3 c = texelFetch(src, p + pc.offset, 0).rgb;
+
+    if (pc.tone.x != 0.0 || pc.tone.y != 0.0) {
+        vec3 gain = vec3(1.0 + 0.15 * pc.tone.x, 1.0 - 0.10 * pc.tone.y, 1.0 - 0.15 * pc.tone.x);
+        gain /= dot(gain, LUMA);
+        c = to_srgb(max(to_linear(clamp(c, 0.0, 1.0)) * gain, vec3(0.0)));
+    }
+
+    c += pc.adj.x;
+    c = (c - 0.5) * pc.adj.y + 0.5;
+    c = mix(vec3(dot(c, LUMA)), c, pc.adj.z);
+
+    if (pc.tone.w != 0.0 || pc.more.x != 0.0) {
+        float l = clamp(dot(c, LUMA), 0.0, 1.0);
+        float lo = 1.0 - l;
+        // both weights are 0 at black and at white, so those stay, and peak at 1: shadows at a quarter of the way up
+        // (6.75 l (1 - l)^3), highlights at three quarters (6.75 l^3 (1 - l)); each hardly reaches the other's tones
+        float n = l + 0.15 * pc.tone.w * 6.75 * l * lo * lo * lo + 0.15 * pc.more.x * 6.75 * l * l * l * lo;
+        n = clamp(n, 0.0, 1.0);
+        c = l > 1e-4 ? c * (n / l) : c + n;
+    }
+
+    if (pc.tone.z != 0.0) {
+        float grey = 1.0 - clamp(max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)), 0.0, 1.0);
+        c = mix(vec3(dot(c, LUMA)), c, 1.0 + pc.tone.z * grey);
+    }
+
+    c = pow(max(c, vec3(0.0)), vec3(pc.adj.w));
+
+    int cvd = int(pc.more.y + 0.5);
+    if (cvd != 0) {
+        vec3 lin = to_linear(clamp(c, 0.0, 1.0));
+        mat3 sim = cvd == 1 ? SIM_PROTAN : cvd == 2 ? SIM_DEUTAN : SIM_TRITAN;
+        vec3 lost = lin - lin * sim;
+        lin += lost * (cvd == 3 ? SHIFT_BLUE : SHIFT_RED);
+        c = to_srgb(clamp(lin, 0.0, 1.0));
+    }
+    imageStore(dst, p, vec4(clamp(c, 0.0, 1.0), 1.0));
+}

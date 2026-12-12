@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or help with the build
+    url: https://discord.gg/v2ZReaD9nG
+    about: Installing, updating and configuring Horimist. Ask on the Horimist Discord. No game files, keys or firmware are shared there.

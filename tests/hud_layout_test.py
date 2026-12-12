@@ -1,0 +1,211 @@
+"""Synthetic HUD layout and generator CLI regressions, without game assets.
+
+Run with .venv-py314/Scripts/python tests/hud_layout_test.py.
+"""
+import ast
+import compression.zstd as zstd
+import json
+import os
+import importlib.util
+import math
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOL = ROOT / 'tools/make_romfs_patches.py'
+spec = importlib.util.spec_from_file_location('ultrawide_layout', ROOT / 'tools/ultrawide_layout.py')
+ui = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ui)
+
+
+# Synthetic layouts: a HUD layout with a pane off-centre, a background, every marker layout with its scaled panes, and
+# the speech balloon part with its shipped offsets. Pane names are the game's; no archive data.
+SYNTHETIC = {
+    'PlayerStatus_00': {'N_HeartPos_00': {'x': -576.0}},
+    'GameOver_00': {'P_BG_00': {}},
+    'PaBalloonMessage_00': {pane: {'x': x, 'y': y} for pane, x, y in ui.BALLOON_PART},
+}
+
+
+def archive():
+    """Build shipped pane fields; no copyrighted archive data."""
+    layouts = {name: {'RootPane': {}} for name in ui.MARKER_ROOT}
+    for name, panes in ui.MARKER_ROOT.items():
+        for pane in panes: layouts[name][pane] = {}
+    for name, panes in SYNTHETIC.items():
+        layouts.setdefault(name, {'RootPane': {}}).update({pane: dict(fields) for pane, fields in panes.items()})
+    data, members = bytearray(), {}
+    for name, panes in sorted(layouts.items()):
+        blob = bytearray(20)
+        blob[:4] = b'FLYT'
+        struct.pack_into('<H', blob, 6, 20)
+        struct.pack_into('<H', blob, 16, len(panes))
+        for pane, fields in panes.items():
+            section = bytearray(84)
+            section[:4] = b'pan1'
+            struct.pack_into('<I', section, 4, 84)
+            section[12:12 + len(pane)] = pane.encode()
+            struct.pack_into('<2f', section, 68, 1, 1)
+            for field, value in fields.items(): struct.pack_into('<f', section, ui.FIELD[field], value)
+            blob += section
+        members[f'blyt/{name}.bflyt'] = (len(data), len(data) + len(blob))
+        data += blob
+    return data, members
+
+
+def value(data, members, name, pane, field):
+    lo, hi = members[f'blyt/{name}.bflyt']
+    return struct.unpack_from('<f', data, ui.panes(data, lo, hi)[pane] + ui.FIELD[field])[0]
+
+
+class HudLayoutTest(unittest.TestCase):
+    def test_no_mod_tables(self):
+        """The pane list and distances of the TOTK-Ultrawide mod are gone (since Horimist 1.0.0-rc1): no full-screen
+        layout list, no wide pane edits, no animation edits."""
+        for name in ('KEEP_ROOT', 'edits', 'anim_edits', 'hud_extent', 'wide_anim', 'loading_anim'):
+            self.assertFalse(hasattr(ui, name), name)
+
+    def test_wide_keeps_the_ui_at_16_9(self):
+        """A wider canvas scales every root back to 16:9 and touches nothing else but the marker layouts' panes and
+        the speech balloon part; the HUD stays in the middle 16:9 whatever cap is asked for."""
+        for cap in (None, 21 / 9, 16 / 9):
+            with self.subTest(cap=cap):
+                data, members = archive()
+                ui.apply(data, members, 3840, 1080, cap)
+                self.assertEqual(value(data, members, 'PlayerStatus_00', 'RootPane', 'scale_x'), .5)
+                self.assertEqual(value(data, members, 'PlayerStatus_00', 'N_HeartPos_00', 'x'), -576)
+                self.assertEqual(value(data, members, 'GameOver_00', 'P_BG_00', 'scale_x'), 1)
+                self.assertEqual(value(data, members, 'AttentionLockOn_00', 'RootPane', 'scale_x'), 1)
+                self.assertEqual(value(data, members, 'AttentionLockOn_00', 'N_Offset_00', 'scale_x'), .5)
+                for pane, x, _ in ui.BALLOON_PART:
+                    self.assertEqual(value(data, members, 'PaBalloonMessage_00', pane, 'scale_x'), .5)
+                    self.assertEqual(value(data, members, 'PaBalloonMessage_00', pane, 'x'), x * .5)
+
+    def test_invalid_parameters_do_not_mutate(self):
+        for width, height, cap in ((0, 1080, None), (3840, 0, None), (3840, 1080, 1), (3840, 1080, math.nan)):
+            data, members = archive()
+            before = bytes(data)
+            with self.assertRaises(ValueError): ui.apply(data, members, width, height, cap)
+            self.assertEqual(data, before)
+
+    def test_cli_rejects_invalid_before_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / 'output'
+            for arguments in (['--aspect', 'bad'], ['--aspect', '0x1440'], ['--aspect', '1920x1080'],
+                              ['--hud', '16:9'], ['--aspect', '1280x800', '--hud', '16:9']):
+                result = subprocess.run([sys.executable, str(TOOL), '--out', str(out), *arguments], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn('error:', result.stderr)
+                self.assertNotIn('Traceback', result.stderr)
+                self.assertFalse(out.exists())
+
+    def test_mod_archive_keeps_changed_parts(self):
+        # A mod scaled one marker pane: with a skip list that layout keeps the mod's values and is listed; every other
+        # edit is made as for the game's archive. Without one the same input stops the run.
+        full, members = archive()
+        ui.apply(full, members, 3440, 1440)
+        data, members = archive()
+        lo, hi = members['blyt/AttentionLockOn_00.bflyt']
+        marker = ui.panes(data, lo, hi)['N_Offset_00'] + ui.FIELD['scale_x']
+        struct.pack_into('<f', data, marker, 2.0)
+        strict = bytearray(data)
+        with self.assertRaises(SystemExit): ui.apply(strict, members, 3440, 1440)
+        skipped = []
+        changed = ui.apply(data, members, 3440, 1440, None, skipped)
+        self.assertEqual(len(skipped), 1, skipped)
+        self.assertIn('AttentionLockOn_00 N_Offset_00', skipped[0])
+        self.assertEqual(struct.unpack_from('<f', data, marker)[0], 2.0)   # its layout is left whole
+        self.assertNotIn('blyt/AttentionLockOn_00.bflyt', changed)
+        for name, pane, field in (('PlayerStatus_00', 'RootPane', 'scale_x'), ('GameOver_00', 'P_BG_00', 'scale_x')):
+            self.assertEqual(value(data, members, name, pane, field), value(full, members, name, pane, field))
+
+    def test_mod_archive_matching_game_equals_game(self):
+        # A mod whose layouts are the game's (it changed only textures) gets exactly the game's edits.
+        full, members = archive()
+        ui.apply(full, members, 3440, 1440)
+        data, members = archive()
+        skipped = []
+        ui.apply(data, members, 3440, 1440, None, skipped)
+        self.assertEqual(skipped, [])
+        self.assertEqual(data, full)
+
+    def test_cli_archive_rejects_prompts_and_missing_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out, mod = Path(folder) / 'output', Path(folder) / 'mod.blarc.zs'
+            mod.write_bytes(b'')
+            for arguments in (['--archive', str(mod), '--prompts', 'xbox'], ['--archive', str(Path(folder) / 'none')]):
+                result = subprocess.run([sys.executable, str(TOOL), '--out', str(out), *arguments], capture_output=True,
+                                        text=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn('--archive', result.stderr)
+                self.assertFalse(out.exists())
+
+    def test_default_names_and_explicit_output(self):
+        # Execute only argument handling; input loading and archive generation remain untouched.
+        source = TOOL.read_text().split("index = json.loads", 1)[0]
+        old = sys.argv
+        try:
+            for style in (None, 'xbox', 'xbox-label', 'pc'):
+                for hud in ('full', '21:9', '16:9'):
+                    argv = ['tool', '--aspect', '3840X1080', '--hud', hud]
+                    if style: argv += ['--prompts', style]
+                    sys.argv = argv
+                    env = {'__file__': str(TOOL)}
+                    exec(compile(source, str(TOOL), 'exec'), env)
+                    expected = 'romfs-patches' + (f'-{style}' if style else '') + '-3840x1080'
+                    if hud != 'full': expected += '-hud' + hud.replace(':', 'x')
+                    self.assertEqual(env['args'].out.name, expected)
+                    sys.argv = argv + ['--out', 'chosen']
+                    exec(compile(source, str(TOOL), 'exec'), env)
+                    self.assertEqual(env['args'].out, Path('chosen'))
+        finally: sys.argv = old
+
+
+@unittest.skipUnless(os.environ.get('HUD_TEST_ROMFS'), 'set HUD_TEST_ROMFS for local archive comparisons')
+class RealArchiveTest(unittest.TestCase):
+    def test_full_unchanged_and_caps_valid(self):
+        folder = Path(os.environ['HUD_TEST_ROMFS'])
+        index = json.loads((folder / 'index.json').read_text())
+        files = {entry['path']: entry for entry in index['files']}
+        tree = ast.parse(TOOL.read_text())
+        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('sarc_nodes', 'sarc_members')]
+        namespace = {'struct': struct}
+        exec(compile(ast.Module(body=functions, type_ignores=[]), str(TOOL), 'exec'), namespace)
+        sarc = namespace['sarc_members']
+        with (folder / 'romfs.bin').open('rb') as image:
+            def read(path):
+                entry = files[path]
+                image.seek(entry['offset'])
+                return image.read(entry['size'])
+            pack = zstd.decompress(read('Pack/ZsDic.pack.zs'))
+            dictionaries = {}
+            for lo, hi in sarc(pack).values():
+                dictionary = zstd.ZstdDict(pack[lo:hi])
+                dictionaries[dictionary.dict_id] = dictionary
+            path = max(path for path in files if path.startswith('UI/LayoutArchive/Common.Product.') and path.endswith('.blarc.zs'))
+            raw = read(path)
+        original = zstd.decompress(raw, zstd_dict=dictionaries[zstd.get_frame_info(raw).dictionary_id])
+        members = sarc(original)
+        # On a wider canvas only these fields change: every layout's root scale x (to 16:9), the marker layouts' listed
+        # panes and the speech balloon part's scale and offset (tests/hud_layout_test.py test_no_mod_tables)
+        allowed = {(name, pane) for name, panes in ui.MARKER_ROOT.items() for pane in panes}
+        allowed |= {('PaBalloonMessage_00', pane) for pane, _, _ in ui.BALLOON_PART}
+        for width, height in ((3840, 1080), (3440, 1440), (5120, 1440)):
+            data = bytearray(original)
+            ui.apply(data, members, width, height, 21 / 9)
+            for member, (lo, hi) in members.items():
+                if not member.startswith('blyt/'):
+                    self.assertEqual(data[lo:hi], original[lo:hi], member)
+                    continue
+                name = member[5:-6]
+                for pane, at in ui.panes(original, lo, hi).items():
+                    for field, offset in ui.FIELD.items():
+                        if data[at + offset:at + offset + 4] == original[at + offset:at + offset + 4]: continue
+                        ok = (pane == 'RootPane' and field == 'scale_x') or (name, pane) in allowed
+                        self.assertTrue(ok, (width, name, pane, field))
+
+if __name__ == '__main__': unittest.main()
