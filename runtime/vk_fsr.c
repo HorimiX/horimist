@@ -21,6 +21,7 @@
 #include "fsr_easu_spv.h"
 #include "fsr_rcas_spv.h"
 #include "host.h"
+#include "vk_dlssg.h"   // vk_sl: DLSS-G's Streamline sees every device wait
 
 #define SLOTS 8
 
@@ -103,7 +104,7 @@ static int ensure_images(VkCtx *c, uint32_t w, uint32_t h) {
     // A swapchain size change: earlier presents may still read the old images. vkDeviceWaitIdle needs every queue
     // externally synchronized, so it holds the queue lock like a submission.
     vk_queue_lock();
-    vkDeviceWaitIdle(c->device);
+    vk_sl.DeviceWaitIdle(c->device);
     vk_queue_unlock();
     free_images(c);
     for (int i = 0; i < 2; i++) {

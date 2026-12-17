@@ -1,0 +1,120 @@
+--- a/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
++++ b/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
+@@ -1341,6 +1341,39 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+                 }
+             }
+ 
++            // TOTK: far sun cascades at a lower resolution. The runtime draws the 3rd and 4th layers of a 4-layer shadow
++            // array (the sun cascades) at TOTK_SHADOW_FAR_SCALE instead of TOTK_SHADOW_SCALE, into the top-left part of
++            // the layer (runtime/vk_texture.c vk_shadow_layer_scale), and gives each layer's share of the side in
++            // shadow_layer_uv (runtime/vk_exec_draw.c support_fill). Every sample of a 4-layer shadow array (the vertex,
++            // compute and fragment shaders that read the cascades) takes its UV into that part and clamps it half a
++            // texel inside it; other arrays, and every layer whose share is 1 (or 0, an unfilled buffer), read as before.
++            SpvInstruction cascadeUv = null;
++            if (isShadow && isArray && !intCoords && coordsCount == 2)
++            {
++                SpvInstruction cf = context.TypeFP32(), cs = context.TypeS32(), cb = context.TypeBool();
++                SpvInstruction cv2 = context.TypeVector(cf, 2), cv4 = context.TypeVector(cf, 4), civ3 = context.TypeVector(cs, 3);
++                SpvInstruction cOne = context.Constant(cf, 1f);
++                SpvInstruction cRaw = context.Image(declaration.ImageType, image);
++                SpvInstruction cSize3 = context.ImageQuerySizeLod(civ3, cRaw, context.Constant(cs, 0));
++                SpvInstruction cIsCascade = context.IEqual(cb, context.CompositeExtract(cs, cSize3, 2), context.Constant(cs, 4));
++                SpvInstruction cLayer = context.GlslSClamp(cs, context.ConvertFToS(cs, context.CompositeExtract(cf, pCoords, 2)),
++                                                           context.Constant(cs, 0), context.Constant(cs, 3));
++                SpvInstruction cShare = context.VectorExtractDynamic(cf, context.Load(cv4, context.AccessChain(context.TypePointer(StorageClass.Uniform, cv4),
++                    context.ConstantBuffers[SupportBuffer.Binding], context.Constant(cs, (int)SupportBufferField.ShadowLayerUv))), cLayer);
++                SpvInstruction cUsed = context.LogicalAnd(cb, cIsCascade, context.LogicalAnd(cb, context.FOrdGreaterThan(cb, cShare, context.Constant(cf, 0f)),
++                                                                                              context.FOrdLessThan(cb, cShare, cOne)));
++                cascadeUv = context.Select(cf, cUsed, cShare, cOne);
++                SpvInstruction cSizeF = context.ConvertSToF(cv2, context.VectorShuffle(context.TypeVector(cs, 2), cSize3, cSize3, 0, 1));
++                SpvInstruction cShareV = context.CompositeConstruct(cv2, cascadeUv, cascadeUv);
++                SpvInstruction cHalf = context.FDiv(cv2, context.ConstantComposite(cv2, context.Constant(cf, 0.5f), context.Constant(cf, 0.5f)), cSizeF);
++                SpvInstruction cMax = context.FSub(cv2, cShareV, cHalf);
++                SpvInstruction cUv = context.VectorShuffle(cv2, pCoords, pCoords, 0, 1);
++                SpvInstruction cScaled = context.GlslFMin(cv2, context.FMul(cv2, cUv, cShareV), cMax);
++                cUv = context.Select(cv2, context.CompositeConstruct(context.TypeVector(cb, 2), cUsed, cUsed), cScaled, cUv);
++                pCoords = context.CompositeConstruct(context.TypeVector(cf, 3), context.CompositeExtract(cf, cUv, 0),
++                                                     context.CompositeExtract(cf, cUv, 1), context.CompositeExtract(cf, pCoords, 2));
++            }
++
+             SpvInstruction[] derivatives = null;
+ 
+             if (hasDerivatives)
+@@ -1502,7 +1535,7 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+             {
+                 if (hasLodLevel && isArray && coordsCount == 2 && operandsMask == ImageOperandsMask.Lod)
+                 {
+-                    result = GeneratePcssSample(context, declaration, image, pCoords, dRef, lod);
++                    result = GeneratePcssSample(context, declaration, image, pCoords, dRef, lod, cascadeUv);
+                 }
+                 else if (hasLodLevel)
+                 {
+@@ -1549,7 +1582,8 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+         ];
+ 
+         private static SpvInstruction GeneratePcssSample(CodeGenContext context, SamplerDeclaration declaration, SpvInstruction image,
+-                                                         SpvInstruction pCoords, SpvInstruction dRef, SpvInstruction lod)
++                                                         SpvInstruction pCoords, SpvInstruction dRef, SpvInstruction lod,
++                                                         SpvInstruction cascadeUv)
+         {
+             SpvInstruction f32 = context.TypeFP32(), s32 = context.TypeS32(), b = context.TypeBool();
+             SpvInstruction v2 = context.TypeVector(f32, 2), v3 = context.TypeVector(f32, 3), v4 = context.TypeVector(f32, 4);
+@@ -1601,6 +1635,19 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+             lightSize = context.FMul(f32, lightSize, cascDepth);
+             searchR = context.FMul(f32, searchR, cascScale);
+             maxR = context.GlslFMax(f32, context.FMul(f32, maxR, cascScale), minR);
++            // TOTK: a far cascade drawn into part of its layer (cascadeUv below 1, the UV already taken there by the
++            // caller): the radii shrink with it, and the search and the disc stay inside the drawn part.
++            SpvInstruction shareUv = cascadeUv ?? one;
++            searchR = context.FMul(f32, searchR, shareUv);
++            minR = context.FMul(f32, minR, shareUv);
++            maxR = context.FMul(f32, maxR, shareUv);
++            maxI = context.GlslSMax(iv2, context.ISub(iv2, context.ConvertFToS(iv2, context.FMul(v2, sizeF, context.CompositeConstruct(v2, shareUv, shareUv))),
++                                                      context.ConstantComposite(iv2, context.Constant(s32, 1), context.Constant(s32, 1))), zeroI);
++            SpvInstruction partial = context.FOrdLessThan(b, shareUv, one);
++            SpvInstruction uvMax = context.Select(v2, context.CompositeConstruct(context.TypeVector(b, 2), partial, partial),
++                                                  context.FSub(v2, context.CompositeConstruct(v2, shareUv, shareUv),
++                                                               context.FDiv(v2, context.ConstantComposite(v2, context.Constant(f32, 0.5f), context.Constant(f32, 0.5f)), sizeF)),
++                                                  context.ConstantComposite(v2, context.Constant(f32, 2f), context.Constant(f32, 2f)));
+             SpvInstruction searchV = context.CompositeConstruct(v2, searchR, searchR);
+ 
+             SpvInstruction sum = zero, count = zero;
+@@ -1626,7 +1673,7 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+             for (int i = 0; i < PcssDisk.Length; i += 2)
+             {
+                 SpvInstruction off = context.ConstantComposite(v2, context.Constant(f32, PcssDisk[i]), context.Constant(f32, PcssDisk[i + 1]));
+-                SpvInstruction p = context.FAdd(v2, uv, context.FMul(v2, off, radiusV));
++                SpvInstruction p = context.GlslFMin(v2, context.FAdd(v2, uv, context.FMul(v2, off, radiusV)), uvMax);
+                 SpvInstruction c = context.CompositeConstruct(v3, context.CompositeExtract(f32, p, 0), context.CompositeExtract(f32, p, 1), layerF);
+                 acc = context.FAdd(f32, acc, context.ImageSampleDrefExplicitLod(f32, image, c, dRef, ImageOperandsMask.Lod, lod));
+             }
+--- a/src/Ryujinx.Graphics.Shader/SupportBuffer.cs
++++ b/src/Ryujinx.Graphics.Shader/SupportBuffer.cs
+@@ -29,6 +29,8 @@ namespace Ryujinx.Graphics.Shader
+         ShadowSpread,
+         PcssDepth,
+         PcssScale,
++        Hdr,
++        ShadowLayerUv,
+     }
+ 
+     public struct SupportBuffer
+@@ -90,7 +92,9 @@ namespace Ryujinx.Graphics.Shader
+                 new StructureField(AggregateType.Vector4 | AggregateType.FP32, "pcss"),
+                 new StructureField(AggregateType.Vector4 | AggregateType.FP32, "shadow_spread"),
+                 new StructureField(AggregateType.Vector4 | AggregateType.FP32, "pcss_depth"),
+-                new StructureField(AggregateType.Vector4 | AggregateType.FP32, "pcss_scale")
++                new StructureField(AggregateType.Vector4 | AggregateType.FP32, "pcss_scale"),
++                new StructureField(AggregateType.Vector4 | AggregateType.FP32, "hdr"),
++                new StructureField(AggregateType.Vector4 | AggregateType.FP32, "shadow_layer_uv")
+             ]);
+         }
+ 
+@@ -110,5 +114,7 @@ namespace Ryujinx.Graphics.Shader
+         public Vector4<float> ShadowSpread;
+         public Vector4<float> PcssDepth;
+         public Vector4<float> PcssScale;
++        public Vector4<float> Hdr;
++        public Vector4<float> ShadowLayerUv;
+     }
+ }

@@ -12,8 +12,9 @@ release) only --dest is needed: --lang defaults to the recorded language, and th
 extraction has to run again. Prints JSON events on stdout (events.py). Exit code: 0 done, 1 failed, 2 bad command
 line, 3 cancelled (Ctrl+C or Ctrl+Break).
 
---dlss downloads NVIDIA's DLSS library (nvngx_dlss.dll) from NVIDIA's DLSS SDK repository into the install folder on
-Windows with an NVIDIA RTX GPU (steps.py, Dlss). --fsr downloads AMD's FSR loader and upscaler
+--dlss downloads NVIDIA's DLSS library (nvngx_dlss.dll) from NVIDIA's DLSS SDK repository, and the six DLSS frame
+generation files from NVIDIA's Streamline SDK release, into the install folder on
+Windows with an NVIDIA RTX GPU (steps.py, Dlss and Dlssg). --fsr downloads AMD's FSR loader and upscaler
 (amd_fidelityfx_loader_vk.dll, amd_fidelityfx_upscaler_vk.dll) from AMD's FSR SDK repository into the install folder on
 Windows, for scene_upscaler = fsr4; the libraries decide which GPUs get FSR 4 (steps.py, Fsr).
 """

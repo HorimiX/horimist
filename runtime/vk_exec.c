@@ -379,7 +379,7 @@ static void resolve_target(const tex_t *t, const view_t *v, int has_v, int depth
     }
     o->image = img->image;
     o->img = img;
-    o->scale = img->scale ? img->scale : 1;
+    o->scale = (uint8_t)vk_shadow_layer_scale(img, base, layers);   // the far sun cascades draw at their own scale
     o->format = fmt;
     o->view_type = layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
     o->aspect = depth_slot ? img->aspect & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
@@ -1305,6 +1305,7 @@ static struct {
                                          // ones after them wait until they are done
     int per, open, in_chunk;             // scan: draws for this chunk, a pass of the replay may be open, draws in it
     int sub;                             // chunks submitted
+    uint64_t readback_seq;               // TOTK_TRACE=perf: submissions kept on one thread for a readback slot
     uint64_t t0;                         // the submission's start
     // TOTK_TRACE=perf, per chunked submission: the scan, the first and the last chunk submitted after t0, the chunks'
     // recording summed and the longest
@@ -1348,8 +1349,9 @@ static void check_op(const op_hdr *h) {
         rt_fatal("vk: corrupt command record at %p: op %u size %u", (const void *)h, h->op, h->size);
 }
 
-// Draws and dispatches, inline uniform updates and conditions of a command stream.
-typedef struct { uint32_t draws, upd, cond; } OpCounts;
+// Draws and dispatches, inline uniform updates and conditions of a command stream; readback: it binds a storage buffer
+// slot the game reads back (vk_memory.c vk_mem_readback_page).
+typedef struct { uint32_t draws, upd, cond, readback; } OpCounts;
 
 static void count_ops(const op_hdr *h, int depth, OpCounts *c) {
     for (;;) {
@@ -1364,6 +1366,10 @@ static void count_ops(const op_hdr *h, int depth, OpCounts *c) {
         c->draws += draw_op(h->op) || h->op == OP_DISPATCH || h->op == OP_DISPATCH_IND;
         c->upd += h->op == OP_UPDATE_UB;
         c->cond += h->op == OP_RENDER_COND;
+        if (h->op == OP_BIND_SSBO && !c->readback) {
+            const p_bind_buf *b = a;
+            c->readback = vk_mem_readback_page(b->addr, b->size);
+        }
         h = nvn_op_next(h);
     }
 }
@@ -1909,7 +1915,13 @@ int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t 
     if (n && chunked_on())
         for (int i = 0; i < n; i++) count_ops(nvn_op_first(handles[i]), 0, &cnt);
     SC.subs += n != 0;
-    if (cnt.draws && cnt.draws >= 2 * (uint32_t)SC.min_draws) {
+    // TOTK_SYNC_AHEAD_READ_SEQ: a submission that writes a slot the game reads back right after its frame wait goes on
+    // one thread, where the write keeps its part and the read waits for the passes before it, not the whole frame
+    // (vk_memory.c vk_mem_readback_page), while the chunked read waits longer than one thread costs
+    // (vk_mem_readback_one_thread). At 1440p uncapped on the Hyrule field TotK asks for one about every 6 frames.
+    int one = cnt.readback && cnt.draws >= 2 * (uint32_t)SC.min_draws && vk_mem_readback_one_thread();
+    SC.readback_seq += one;
+    if (cnt.draws && cnt.draws >= 2 * (uint32_t)SC.min_draws && !one) {
         SC.per = (int)((cnt.draws * 4 + 4u * SC.chunks - 4) / (4u * SC.chunks - 3));   // the first chunk a quarter
         if (SC.per < SC.min_draws) SC.per = SC.min_draws;
         record_chunks(ex, handles, n, &cnt);
@@ -1929,6 +1941,9 @@ int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t 
     if (n && (rt_trace & RT_TRACE_PERF)) vk_exec_ub_perf();
     if ((rt_trace & RT_TRACE_PERF) && n_subs >= 240) {
         rt_log("perf: replay command buffer parts per submission %.2f", (double)(n_subs + n_parts) / (double)n_subs);
+        if (SC.readback_seq)
+            rt_log("perf: chunked replay: %llu of %llu submissions on one thread for a readback slot",
+                   (unsigned long long)SC.readback_seq, (unsigned long long)n_subs), SC.readback_seq = 0;
         if (SC.chunked) {
             double k = 1e6 * (double)SC.chunked;
             rt_log("perf: chunked replay: %llu of %llu submissions, %.2f chunks each; per submission %.3f ms before the scan, "

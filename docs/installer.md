@@ -25,6 +25,7 @@ The install folder (`main.c` `portable_paths()` reads this layout; it stays port
 <install folder>/
   totk.exe, SDL3.dll, libopus-0.dll, totk_xlate.exe
   nvngx_dlss.dll                 NVIDIA DLSS, downloaded by the setup's DLSS step when the player keeps it ticked
+  sl.*.dll, nvngx_dlssg.dll      NVIDIA DLSS frame generation (Streamline), read by the DLSS-G step likewise
   amd_fidelityfx_*_vk.dll        AMD FSR 4 (loader and upscaler), downloaded by the setup's FSR step likewise
   totk.ini                       language; the other keys as commented defaults (totk.ini.example)
   exefs/, romfs/                 extracted from the player's files
@@ -128,7 +129,14 @@ loads the saves 1.4.3 wrote.
    the library; NGX loads it from the folder of totk.exe for `dlaa` and the DLSS modes. A DLSS library already in the
    folder (a newer one the player put there) is kept. Without an RTX GPU the step only logs and does nothing; a failed
    download warns, the game runs without DLSS, and the next run of the setup tries again.
-10. **FSR** (the window's tick box, on by default when Windows lists an AMD display adapter, `screens.py`
+10. **DLSS-G** (the same tick box or `--dlss`; Windows with an NVIDIA RTX GPU): read the six files of
+   `frame_gen = dlssg` (`sl.interposer.dll`, `sl.common.dll`, `sl.dlss_g.dll`, `sl.reflex.dll`, `sl.pcl.dll`,
+   `nvngx_dlssg.dll`) from `bin/x64/` of NVIDIA's own Streamline SDK release zip (github.com/NVIDIA-RTX/Streamline,
+   v2.14.16 at a pinned size; Streamline under MIT, `nvngx_dlssg.dll` under the NVIDIA RTX SDK license) with HTTP
+   range requests, about 8 MB of the 276 MB zip (`steps.py`, `RangeReader`, `Dlssg`), and check each file's size and
+   SHA-256. All six go in only when all matched. Streamline files of another version already in the folder are kept,
+   all six; without an RTX GPU the step only logs; a failed download warns, and the next run tries again.
+11. **FSR** (the window's tick box, on by default when Windows lists an AMD display adapter, `screens.py`
    `windows_adapter_names`; or `--fsr`; Windows): download
    `amd_fidelityfx_loader_vk.dll` and `amd_fidelityfx_upscaler_vk.dll` from AMD's FSR SDK repository
    (github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, tag `v2.4.0`, `Kits/FidelityFX/signedbin/`, AMD FSR SDK
@@ -136,7 +144,7 @@ loads the saves 1.4.3 wrote.
    downloaded and matched. `scene_upscaler = fsr4` loads them from the folder of totk.exe and runs FSR 4 where they
    offer it for the GPU. Libraries already in the folder are kept; a failed download warns, the game runs without FSR
    4, and the next run tries again.
-11. **Clean up** the temp folder, except the generated C and the objects (about 1.3 GB), and write
+12. **Clean up** the temp folder, except the generated C and the objects (about 1.3 GB), and write
    `build-cache/rebuild.txt` in the install folder.
 
 A cancelled or failed setup resumes from the last finished step (`totk-install.json`).

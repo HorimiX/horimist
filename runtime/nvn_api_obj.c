@@ -18,6 +18,7 @@
 #include "nvn_hmap.h"
 #include "nvn_tex.h"
 #include "platform/platform.h"
+#include "vk_dlssg.h"
 
 // ---------- Descriptor pools
 // NVNboolean nvnTexturePoolInitialize(NVNtexturePool *tp, const NVNmemoryPool *p, ptrdiff_t offset, int n)
@@ -641,9 +642,18 @@ NVN_API(nvnWindowSetCrop) {
 // ready, at most at the frame limit (TOTK_FPS_LIMIT: 30 to 240 per second or the monitor's rate): holding it to the
 // 2nd or 3rd tick would only add latency and 50 ms frames.
 #define VSYNC_HZ 60ull
+// For DLSS-G Auto (vk_dlssg.cpp auto_window, dlssg_auto.c dlssg_auto_capacity): the frame limit's own period at the
+// last present, and the time the game has spent waiting for its present slot in nvnWindowAcquireTexture.
+static uint64_t g_limit_period_ns, g_pace_wait_ns;
+uint64_t nvn_pace_limit_period_ns(void) { return __atomic_load_n(&g_limit_period_ns, __ATOMIC_RELAXED); }
+uint64_t nvn_pace_wait_total_ns(void) { return __atomic_load_n(&g_pace_wait_ns, __ATOMIC_RELAXED); }
+
 static uint64_t present_period(const win_t *o) {
-    if (frame_step_realtime()) return frame_step_cap_ns();
-    return (o->interval > 0 ? (uint64_t)o->interval : 1ull) * 1000000000ull / VSYNC_HZ;
+    uint64_t normal = frame_step_realtime() ? frame_step_cap_ns()
+                                          : (o->interval > 0 ? (uint64_t)o->interval : 1ull) * 1000000000ull / VSYNC_HZ;
+    __atomic_store_n(&g_limit_period_ns, normal, __ATOMIC_RELAXED);
+    uint64_t dlssg = vk_dlssg_frame_period_ns();
+    return dlssg > normal ? dlssg : normal;
 }
 
 // MacNativeGames nvn_pace.h: the present slot is the previous slot plus one period. Early: wait for the slot. Late by
@@ -683,8 +693,9 @@ NVN_API(nvnWindowAcquireTexture) {
     *out = idx;
     uint64_t at = idx < 4 ? o->avail[idx] : 0;
     if (at) {
-        uint64_t p0 = perf_begin();
+        uint64_t p0 = perf_begin(), t0 = kern_now_ns();
         sleep_until(at);
+        __atomic_add_fetch(&g_pace_wait_ns, kern_now_ns() - t0, __ATOMIC_RELAXED);
         perf_end(PERF_PACE, p0);
     }
     vk_reflex_sleep();

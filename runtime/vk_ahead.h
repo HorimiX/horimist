@@ -24,7 +24,7 @@ extern int vk_ahead_on;
 // the waits for a GPU write wait for that part, not the whole value (vk_memory.c vk_mem_mirror_part_end); mask (with
 // msync): an earlier value's word merges mark the words they wrote in a change mask, and a staged sync of a range it
 // still writes back into copies past those words on the GPU instead of waiting (vk_memory.c stage_ranges).
-typedef struct { int lag, msync, wbmerge, deswz, reads, oneshot, queries, parts, mask; } VkAheadGuards;
+typedef struct { int lag, msync, wbmerge, deswz, reads, oneshot, queries, parts, mask, read_seq; } VkAheadGuards;
 extern VkAheadGuards vk_ahead_g;
 void vk_ahead_init(void);   // vk_memory.c mirror_mode, once at device start, shadow mode known: reads TOTK_SYNC_AHEAD
 // The newest value in (lo, hi] whose GPU result the game reads right after the frame wait (0: none): the in-place

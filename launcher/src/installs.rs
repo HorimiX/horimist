@@ -72,6 +72,16 @@ pub fn sessions_in(prof: &Path) -> Vec<(i64, u64)> {
         .collect()
 }
 
+/// NVIDIA Streamline's and NVIDIA's DLLs that frame_gen = dlssg loads from the install folder (runtime/vk_dlssg.cpp).
+/// Horimist does not ship them: the player copies them from the Streamline SDK's bin/x64.
+pub const DLSSG_FILES: [&str; 6] =
+    ["sl.interposer.dll", "sl.common.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll", "nvngx_dlssg.dll"];
+
+/// The DLSS frame generation files missing from dir, in DLSSG_FILES order (empty: DLSS-G can load).
+pub fn dlssg_missing(dir: &Path) -> Vec<&'static str> {
+    DLSSG_FILES.iter().copied().filter(|f| !dir.join(f).is_file()).collect()
+}
+
 pub fn info(path: &str) -> Install {
     let p = Path::new(path);
     let st = state(p);
@@ -82,6 +92,9 @@ pub fn info(path: &str) -> Install {
     }
     if p.join("amd_fidelityfx_upscaler_vk.dll").is_file() {
         upscalers.push("AMD FSR 4".to_string());
+    }
+    if dlssg_missing(p).is_empty() {
+        upscalers.push("NVIDIA DLSS-G".to_string());
     }
     let built = fs::metadata(exe(p)).and_then(|m| m.modified()).ok().and_then(util::unix);
     Install {
@@ -300,6 +313,20 @@ mod tests {
 
     fn read(path: &Path) -> String {
         fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn dlssg_needs_every_streamline_file() {
+        let d = std::env::temp_dir().join(format!("horimist-test-dlssg-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        assert_eq!(dlssg_missing(&d).len(), DLSSG_FILES.len(), "an empty folder lacks every file");
+        for f in DLSSG_FILES {
+            put(&d.join(f), "x");
+        }
+        assert!(dlssg_missing(&d).is_empty());
+        fs::remove_file(d.join("sl.pcl.dll")).unwrap();
+        assert_eq!(dlssg_missing(&d), vec!["sl.pcl.dll"]);
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

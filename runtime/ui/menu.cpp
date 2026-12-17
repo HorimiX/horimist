@@ -49,6 +49,7 @@ extern "C" {
 #include "sysinfo.h"
 #include "ui/menu.h"
 #include "ui_text.h"
+#include "vk_dlssg.h"
 // host.h and vk.h pull in cpu.h, which is C only: the functions the menu needs from them, as declared there.
 void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void vk_queue_lock(void);
@@ -708,6 +709,17 @@ static void row_shadow_scale(void) {
     opt_choice_list("TOTK_SHADOW_SCALE", UI_MENU_SHADOW_SCALE, vals, names, 4, UI_MENU_SHADOW_SCALE_DESC);
 }
 
+// TOTK_SHADOW_FAR_SCALE: shown while the shadow maps are drawn larger (TOTK_SHADOW_SCALE above 1), with the choices up
+// to that scale (vk_texture.c shadow_far_scale clamps a larger one).
+static void row_shadow_far_scale(void) {
+    int scale = atoi(cfg_value("TOTK_SHADOW_SCALE"));
+    if (scale < 2) return;
+    if (scale > 4) scale = 4;
+    static const char *const vals[] = {"auto", "1", "2", "3", "4"};
+    const char *names[] = {menu_text(UI_MENU_AUTO), "960 (1x)", "1920 (2x)", "2880 (3x)", "3840 (4x)"};
+    opt_choice_list("TOTK_SHADOW_FAR_SCALE", UI_MENU_SHADOW_FAR_SCALE, vals, names, scale + 1, UI_MENU_SHADOW_FAR_SCALE_DESC);
+}
+
 static void row_shadow_range(void) {
     static const char *const vals[] = {"100", "150", "200", "300"};
     static const char *const names[] = {"160 m (1x)", "240 m (1.5x)", "320 m (2x)", "480 m (3x)"};
@@ -940,6 +952,7 @@ static void cat_graphics(float scale) {
     opt_group(UI_MENU_GROUP_SHADOWS);
     row_shadow_res();
     row_shadow_scale();
+    row_shadow_far_scale();
     row_shadow_range();
     opt_slider("TOTK_PCSS", UI_MENU_PCSS, 0, 200, UI_MENU_PCSS_DESC, 10, "%.0f %%");
     opt_slider("TOTK_CONTACT_SHADOWS", UI_MENU_CONTACT_SHADOWS, 0, 100, UI_MENU_CONTACT_SHADOWS_DESC, 10, "%.0f %%");
@@ -973,19 +986,67 @@ static void row_play_time(void) {
     opt_text_row("##play_time", menu_text(UI_MENU_PLAY_TIME), value, note, menu_text(UI_MENU_PLAY_TIME_DESC), false);
 }
 
+// DLSS-G Auto's target: the monitor's rate (0) or a fixed rate of pictures shown. The names of the rates past 144
+// come from the 144 one, so they read as the frame limit's do in every language.
+static void row_dlssg_target() {
+    static const char *const vals[] = {"0", "60", "90", "120", "144", "165", "180", "240", "360"};
+    enum { N = sizeof vals / sizeof *vals };
+    static char buf[N][64];
+    const char *names[N];
+    double hz = gfx_window_refresh_hz();
+    if (hz > 0) snprintf(buf[0], sizeof buf[0], menu_text(UI_MENU_FPS_DISPLAY_HZ), hz);
+    else snprintf(buf[0], sizeof buf[0], "%s", menu_text(UI_MENU_FPS_DISPLAY));
+    const char *f144 = menu_text(UI_MENU_FPS_144), *at = strstr(f144, "144");
+    for (int i = 1; i < N; i++) {
+        if (at) snprintf(buf[i], sizeof buf[i], "%.*s%s%s", (int)(at - f144), f144, vals[i], at + 3);
+        else snprintf(buf[i], sizeof buf[i], "%s", vals[i]);
+    }
+    for (int i = 0; i < N; i++) names[i] = buf[i];
+    opt_choice_list("TOTK_DLSSG_FPS", UI_MENU_DLSSG_TARGET, vals, names, N, UI_MENU_DLSSG_TARGET_DESC);
+}
+
+static void restart_confirm(void);
+
 // Performance: how many frames, how soon, and the overlay that measures them.
 static void cat_performance(float scale) {
     opt_begin("##performance", scale);
     opt_group(UI_MENU_GROUP_FRAMERATE);
     row_fps_limit();
-    static const UiTextId frame_gen[] = {UI_MENU_FRAME_GEN_OFF, UI_MENU_FRAME_GEN_FSR3};
-    opt_choice("TOTK_FRAME_GEN", UI_MENU_FRAME_GEN, frame_gen, 2, UI_MENU_FRAME_GEN_DESC);
+    static const UiTextId frame_gen[] = {UI_MENU_FRAME_GEN_OFF, UI_MENU_FRAME_GEN_FSR3, UI_MENU_FRAME_GEN_DLSSG};
+    // DLSS-G comes up before the Vulkan instance (vk_dlssg.cpp): a switch to or from it takes a restart, and FSR 3 waits
+    // for it too (vk_fg.cpp vk_fg_engine)
+    bool fg_restart = (!strcmp(cfg_value("TOTK_FRAME_GEN"), "dlssg")) != (vk_dlssg_requested() != 0);
+    opt_choice("TOTK_FRAME_GEN", UI_MENU_FRAME_GEN, frame_gen, 3, UI_MENU_FRAME_GEN_DESC,
+               fg_restart ? menu_text(UI_MENU_AFTER_RESTART) : nullptr);
+    bool fg_ask = fg_restart && opt_button("##fg_restart", UI_MENU_RESTART, UI_MENU_RESTART_DESC);
+#ifdef _WIN32
+    if (!strcmp(cfg_value("TOTK_FRAME_GEN"), "dlssg")) {   // DLSS-G's multiplier, up to what Streamline reports
+        static const char *const values[] = {"auto", "2", "3", "4", "5", "6"};
+        const char *names[] = {menu_text(UI_MENU_DLSSG_AUTO), "2x", "3x", "4x", "5x", "6x"};
+        constexpr unsigned count = sizeof values / sizeof values[0] - 1;   // the fixed ones
+        unsigned max = vk_dlssg_max_multiplier();
+        unsigned n = 1 + (max >= 2 && max - 1 < count ? max - 1 : count);
+        bool autom = !strcmp(cfg_value("TOTK_DLSSG_FRAMES"), "auto");
+        // Auto: the multiplier it picked, while DLSS-G runs
+        char now[64] = "", mult[16];
+        if (autom && vk_dlssg_live()) {
+            unsigned m = vk_dlssg_multiplier_now();
+            snprintf(mult, sizeof mult, "%ux", m);
+            snprintf(now, sizeof now, menu_text(UI_MENU_DLSSG_AUTO_NOW), m > 1 ? mult : menu_text(UI_MENU_FRAME_GEN_OFF));
+        }
+        opt_choice_list("TOTK_DLSSG_FRAMES", UI_MENU_DLSSG_MULTIPLIER, values, names, (int)n, UI_MENU_DLSSG_MULTIPLIER_DESC,
+                        -1, now[0] ? now : nullptr);
+        if (autom) row_dlssg_target();
+    }
+#endif
     opt_toggle("TOTK_FRAME_QUEUE", UI_MENU_FRAME_QUEUE, UI_MENU_FRAME_QUEUE_DESC);
     static const UiTextId reflex[] = {UI_MENU_REFLEX_OFF, UI_MENU_REFLEX_AUTO, UI_MENU_REFLEX_ON, UI_MENU_REFLEX_BOOST};
     opt_choice("TOTK_REFLEX", UI_MENU_REFLEX, reflex, 4, UI_MENU_REFLEX_DESC);
     static const UiTextId perf[] = {UI_MENU_PERF_OFF, UI_MENU_PERF_FPS, UI_MENU_PERF_FULL};
     opt_choice("TOTK_PERF_OVERLAY", UI_MENU_PERF_OVERLAY, perf, 3, UI_MENU_PERF_OVERLAY_DESC);
     opt_end();
+    if (fg_ask) ImGui::OpenPopup("##restart_confirm");   // at the level BeginPopupModal looks it up
+    restart_confirm();
 }
 
 static void rows_freecam(void);
@@ -1976,7 +2037,7 @@ static double g_shown_fps;
 static void shown_tick(uint64_t now) {
     static uint64_t t0, n0;
     uint64_t n = gfx_presents_shown();
-    int live = gfx_frame_gen_live();
+    int live = gfx_frame_gen_live() || vk_dlssg_generating();   // FSR 3 (the port presents the pictures) or DLSS-G
     if (!live || !t0 || now - t0 > 2000000000ull) {
         t0 = now, n0 = n;
         if (!live) g_shown_fps = 0;

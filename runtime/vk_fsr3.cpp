@@ -34,6 +34,7 @@ extern "C" {
 // The shaders: tools/ffx_shaders.py --effects fu (wave32; HDR input, render-size motion vectors without jitter, depth
 // not inverted; 32-bit and 16-bit floats) in place of the SDK's FidelityFX_SC permutation tables
 #include "ffx_fsr3upscaler_vk.h"
+#include "vk_dlssg.h"   // vk_sl: DLSS-G's Streamline sees every device wait
 
 enum { FU_PERM_FP16 = 1 << 7 };  // ffx_fsr3upscaler_private.h FSR3UPSCALER_SHADER_PERMUTATION_ALLOW_FP16
 
@@ -203,7 +204,7 @@ extern "C" int fsr3_dispatch(VkCommandBuffer cb, const Fsr3Frame *f) {
     VkCtx *c = vk_ctx();
     if (!F.live || f->ow != F.ow || f->oh != F.oh) {
         if (F.live) {
-            vkDeviceWaitIdle(c->device);   // what the old context recorded is queued or submitted
+            vk_sl.DeviceWaitIdle(c->device);   // what the old context recorded is queued or submitted
             destroy();
         }
         F.fp16 = fp16_usable(c->phys);
@@ -261,7 +262,7 @@ extern "C" int fsr3_dispatch(VkCommandBuffer cb, const Fsr3Frame *f) {
 extern "C" void fsr3_release(void) {
     VkCtx *c = vk_ctx();
     if (!c || !c->device || (!F.live && !F.scratch)) return;
-    vkDeviceWaitIdle(c->device);
+    vk_sl.DeviceWaitIdle(c->device);
     if (F.waits) rt_log("fsr3: %llu dispatches waited for an earlier one's submission", (unsigned long long)F.waits);
     destroy();
 }

@@ -381,6 +381,16 @@ static int test_import(pool_t *pool) {
     printf("probe-vkmem: sync-ahead in place: the pending-write list names the newest writer below a bound, prunes at "
            "completion and joins when full\n");
     g_gpu_checks++;
+    int rb = vk_mem_readback_selftest();
+    GCHECK(!rb, "sync-ahead readback pages self test failed at check %d", rb);
+    printf("probe-vkmem: sync-ahead readback pages: a noted page matches small ranges in it until it expires, not the "
+           "next page or a large range\n");
+    g_gpu_checks++;
+    int wl = vk_texture_wb_lag_selftest();
+    GCHECK(!wl, "frame-before write-back self test failed at check %d", wl);
+    printf("probe-vkmem: frame-before write-back: the newest finished snapshot at most the waited value and newer than "
+           "the last write-back\n");
+    g_gpu_checks++;
     int mk = vk_mem_merge_selftest();
     GCHECK(!mk, "write-back merge change-mask self test failed at check %d", mk);
     printf("probe-vkmem: write-back merge on the GPU: a merge writes the changed words and marks them in the change "

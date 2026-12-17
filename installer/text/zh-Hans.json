@@ -9,6 +9,7 @@
  "step.pc_prompts": "绘制键盘和鼠标按键提示",
  "step.shapes": "为你的显示器调整游戏画面布局",
  "step.dlss": "下载 NVIDIA DLSS",
+ "step.dlssg": "正在下载 NVIDIA DLSS 帧生成",
  "step.fsr": "下载 AMD FSR 4",
  "step.cleanup": "清理",
 
@@ -36,6 +37,7 @@
  "phase.prepare.pack": "将着色器缓存打包成一个文件",
  "phase.shapes.layouts": "为每种显示器比例写入画面布局和按键提示",
  "phase.dlss.download": "从 NVIDIA 的 DLSS SDK 下载 nvngx_dlss.dll",
+ "phase.dlssg.download": "正在从 NVIDIA Streamline SDK 读取六个 DLSS 帧生成文件",
  "phase.fsr.download": "从 AMD 的 FSR SDK 下载 FSR 4 库",
  "phase.cleanup.ini": "写入 totk.ini",
  "phase.cleanup.temp": "删除临时文件",
@@ -108,6 +110,8 @@
  "warn.kernel_old": "Linux {version} 缺少游戏依赖的写入跟踪功能（需要 6.7 或更新版本）；游戏可能运行得很慢。更新系统即可解决。",
  "warn.dlss_kept": "安装文件夹中已有 DLSS 库（{path}）；安装程序将保留它。",
  "warn.dlss_download_failed": "无法从 {url} 下载 NVIDIA DLSS：{detail}。游戏无需它也能运行；下次运行安装程序时会重试。",
+ "warn.dlssg_kept": "安装文件夹中已有 Streamline 文件（{path}）；安装程序会保留它们。",
+ "warn.dlssg_download_failed": "无法从 {url} 下载 NVIDIA DLSS 帧生成：{detail}。游戏可以在没有它的情况下运行；下次运行安装程序时会重试。",
  "warn.fsr_kept": "安装文件夹中已有 FSR 库（{path}）；安装程序将保留其中的库。",
  "warn.fsr_download_failed": "无法从 {url} 下载 AMD FSR 4：{detail}。游戏无需它也能运行；下次运行安装程序时会重试。",
 
@@ -139,7 +143,7 @@
  "ui.exefs": "ExeFS 文件夹",
  "ui.pick_dest": "选择安装文件夹",
  "ui.dlss": "为 NVIDIA RTX 显卡下载 NVIDIA DLSS（nvngx_dlss.dll）",
- "ui.dlss_help": "来自 GitHub 上 NVIDIA 的 DLSS SDK，遵循 NVIDIA RTX SDK 许可（github.com/NVIDIA/DLSS）。没有它，dlaa 和 DLSS 设置不起作用。",
+ "ui.dlss_help": "来自 GitHub 上 NVIDIA 的 DLSS SDK，遵循 NVIDIA RTX SDK 许可（github.com/NVIDIA/DLSS）。没有它，dlaa 和 DLSS 设置不起作用。 它还会从 GitHub 上 NVIDIA 的 Streamline SDK 下载 DLSS 帧生成（frame_gen = dlssg，RTX 40 及更新显卡）（github.com/NVIDIA-RTX/Streamline）。",
  "ui.fsr": "为 AMD Radeon 显卡下载 AMD FSR 4（AMD 的 FSR SDK 库）",
  "ui.fsr_help": "来自 GitHub 上 AMD 的 FSR SDK，遵循 AMD FSR SDK 许可（github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK）。有了这些库，3D 场景超分中的 AMD FSR 4 选项才能在 AMD 库提供 FSR 4 的 Radeon 显卡上工作；没有它们，该选项不起作用。电脑装有 AMD 显卡时默认勾选。",
  "ui.section_files": "你的游戏转储",

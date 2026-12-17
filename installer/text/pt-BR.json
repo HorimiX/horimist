@@ -9,6 +9,7 @@
  "step.pc_prompts": "Desenhando os ícones de teclado e mouse",
  "step.shapes": "Ajustando as telas do jogo aos seus monitores",
  "step.dlss": "Baixando o NVIDIA DLSS",
+ "step.dlssg": "Baixando a geração de quadros NVIDIA DLSS",
  "step.fsr": "Baixando o AMD FSR 4",
  "step.cleanup": "Finalizando",
 
@@ -36,6 +37,7 @@
  "phase.prepare.pack": "Juntando o cache de shaders num único arquivo",
  "phase.shapes.layouts": "Gravando os layouts de tela e os botões para cada formato de monitor",
  "phase.dlss.download": "Baixando o nvngx_dlss.dll do DLSS SDK da NVIDIA",
+ "phase.dlssg.download": "Lendo os seis arquivos da geração de quadros DLSS do SDK Streamline da NVIDIA",
  "phase.fsr.download": "Baixando as bibliotecas do FSR 4 do FSR SDK da AMD",
  "phase.cleanup.ini": "Gravando o totk.ini",
  "phase.cleanup.temp": "Removendo os arquivos temporários",
@@ -108,6 +110,8 @@
  "warn.kernel_old": "O Linux {version} não tem o rastreamento de escrita de que o jogo depende (6.7 ou mais novo); o jogo pode rodar muito devagar. Atualizar o sistema resolve.",
  "warn.dlss_kept": "Já existe uma biblioteca DLSS na pasta de instalação ({path}); a instalação a mantém.",
  "warn.dlss_download_failed": "Não foi possível baixar o NVIDIA DLSS de {url}: {detail}. O jogo funciona sem ele; a próxima execução da instalação tenta de novo.",
+ "warn.dlssg_kept": "Já existem arquivos do Streamline na pasta de instalação ({path}); a instalação os mantém.",
+ "warn.dlssg_download_failed": "Não foi possível baixar a geração de quadros NVIDIA DLSS de {url}: {detail}. O jogo funciona sem ela; a próxima instalação tentará de novo.",
  "warn.fsr_kept": "Já existe uma biblioteca FSR na pasta de instalação ({path}); a instalação mantém as bibliotecas que estão lá.",
  "warn.fsr_download_failed": "Não foi possível baixar o AMD FSR 4 de {url}: {detail}. O jogo funciona sem ele; a próxima execução da instalação tenta de novo.",
 
@@ -139,7 +143,7 @@
  "ui.exefs": "Pasta ExeFS",
  "ui.pick_dest": "Escolha a pasta de instalação",
  "ui.dlss": "Baixar o NVIDIA DLSS (nvngx_dlss.dll) para placas de vídeo NVIDIA RTX",
- "ui.dlss_help": "Do DLSS SDK da NVIDIA no GitHub, sob a licença NVIDIA RTX SDK (github.com/NVIDIA/DLSS). Sem ele as opções dlaa e DLSS não fazem nada.",
+ "ui.dlss_help": "Do DLSS SDK da NVIDIA no GitHub, sob a licença NVIDIA RTX SDK (github.com/NVIDIA/DLSS). Sem ele as opções dlaa e DLSS não fazem nada. Também baixa a geração de quadros DLSS (frame_gen = dlssg, RTX 40 e mais recentes) do SDK Streamline da NVIDIA no GitHub (github.com/NVIDIA-RTX/Streamline).",
  "ui.fsr": "Baixar o AMD FSR 4 (bibliotecas do FSR SDK da AMD) para placas de vídeo AMD Radeon",
  "ui.fsr_help": "Do FSR SDK da AMD no GitHub, sob a licença do AMD FSR SDK (github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK). Elas fazem a opção AMD FSR 4 do upscaler da cena 3D funcionar nas placas Radeon para as quais as bibliotecas da AMD oferecem o FSR 4; sem elas essa opção não faz nada. Vem marcada quando o computador tem uma placa de vídeo AMD.",
  "ui.section_files": "Seu dump do jogo",

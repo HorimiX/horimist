@@ -38,6 +38,7 @@ const char *vk_ffx_version(void) { return ""; }
 #include <string.h>
 
 #include "ffx_api_min.h"
+#include "vk_dlssg.h"   // vk_sl: DLSS-G's Streamline sees every device wait
 
 #define FFX_LOADER L"amd_fidelityfx_loader_vk.dll"
 #define FFX_MAX_VERSIONS 16
@@ -243,7 +244,7 @@ int vk_ffx_dispatch(VkCommandBuffer cb, const VkFfxDispatch *d) {
     uint32_t ow = d->out.width, oh = d->out.height;
     if (!F.ctx || ow != F.ow || oh != F.oh) {
         if (F.ctx) {
-            vkDeviceWaitIdle(vk_ctx()->device);   // what the old context recorded is queued or submitted
+            vk_sl.DeviceWaitIdle(vk_ctx()->device);   // what the old context recorded is queued or submitted
             destroy();
         }
         if (!create(ow, oh)) return F.failed = 1, 0;
@@ -289,7 +290,7 @@ int vk_ffx_dispatch(VkCommandBuffer cb, const VkFfxDispatch *d) {
 void vk_ffx_release(void) {
     const VkCtx *c = vk_ctx();
     if (!F.ctx || !c || !c->device) return;
-    vkDeviceWaitIdle(c->device);
+    vk_sl.DeviceWaitIdle(c->device);
     if (F.waits) rt_log("fsr4: %llu dispatches waited for an earlier one's submission", (unsigned long long)F.waits);
     destroy();
 }

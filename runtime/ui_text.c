@@ -211,6 +211,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS] = "Contact shadows",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Small sun shadows the shadow maps miss: at feet, under stones, in grass and creases. "
                                      "Traced on the screen after lighting. Takes effect at the next start.",
+    [UI_MENU_SHADOW_FAR_SCALE] = "Far shadow resolution",
+    [UI_MENU_SHADOW_FAR_SCALE_DESC] = "Resolution of the 3rd and 4th sun shadow maps, which cover the ground from about 40 m on. Automatic: half of the shadow resolution. Lower is faster and only softens far shadows. Takes effect at the next start.",
     [UI_MENU_SHADOW_RANGE] = "Shadow cascade range",
     [UI_MENU_SHADOW_RANGE_DESC] = "Moves the steps where shadows turn softer (the game's 20, 40, 80 and 160 m) further "
                                   "away. Spreads the shadow map over more ground: raise Shadow resolution with it. "
@@ -276,9 +278,14 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_QUEUE_DESC] = "The game starts a frame while the previous one waits for its turn on screen: far fewer "
                                  "dropped frames at the limit, up to one frame more input delay. Applies at once.",
     [UI_MENU_FRAME_GEN] = "Frame generation", [UI_MENU_FRAME_GEN_OFF] = "Off", [UI_MENU_FRAME_GEN_FSR3] = "AMD FSR 3",
+    [UI_MENU_FRAME_GEN_DLSSG] = "NVIDIA DLSS-G", [UI_MENU_DLSSG_MULTIPLIER] = "DLSS-G multiplier",
+    [UI_MENU_DLSSG_MULTIPLIER_DESC] = "Pictures shown for each picture the game draws. Auto changes it, from none to 6x, to reach the DLSS-G target. Above 2x needs an RTX 50 card.",
+    [UI_MENU_DLSSG_AUTO] = "Auto", [UI_MENU_DLSSG_AUTO_NOW] = "now %s",
+    [UI_MENU_DLSSG_TARGET] = "DLSS-G target",
+    [UI_MENU_DLSSG_TARGET_DESC] = "The rate of pictures shown that Auto aims for. Monitor rate follows the screen the window is on.",
     [UI_MENU_FRAME_GEN_DESC] = "A generated picture between each two the game draws: twice the pictures on screen, the "
                                "game at half the frame limit and the controls about half a frame later. For displays "
-                               "of 120 Hz and more. Not with DLSS or HDR. Applies at once.",
+                               "of 120 Hz and more. Not with DLSS or HDR. Applies at once. NVIDIA DLSS-G (RTX 40 and newer, with NVIDIA's DLLs next to totk.exe) also works with DLSS and HDR and applies after a restart.",
     [UI_MENU_REALTIME] = "Game speed follows the clock",
     [UI_MENU_REALTIME_DESC] = "Steps the game by real time, so a slow frame does not slow the game down.",
     [UI_MENU_CLOTH_REALTIME] = "Cloth on the clock",
@@ -974,6 +981,8 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS] = "Контактные тени",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Мелкие тени от солнца, которых нет на картах теней: у ног, под камнями, в траве и "
                                      "складках. Считаются по экрану после освещения. Действует после перезапуска.",
+    [UI_MENU_SHADOW_FAR_SCALE] = "Разрешение дальних теней",
+    [UI_MENU_SHADOW_FAR_SCALE_DESC] = "Разрешение 3-й и 4-й карт теней от солнца, которые покрывают землю примерно от 40 м. Автоматически: половина разрешения теней. Ниже — быстрее, смягчаются только дальние тени. Применяется при следующем запуске.",
     [UI_MENU_SHADOW_RANGE] = "Дальность каскадов теней",
     [UI_MENU_SHADOW_RANGE_DESC] = "Отодвигает границы, за которыми тени становятся мягче (в игре 20, 40, 80 и 160 м). "
                                   "Карта теней растягивается на большую площадь, поэтому вместе с этим поднимайте "
@@ -1040,9 +1049,14 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_QUEUE_DESC] = "Игра начинает кадр, пока предыдущий ждёт показа: намного меньше пропущенных кадров на "
                                  "лимите, задержка ввода больше не более чем на кадр. Применяется сразу.",
     [UI_MENU_FRAME_GEN] = "Генерация кадров", [UI_MENU_FRAME_GEN_OFF] = "Выкл.", [UI_MENU_FRAME_GEN_FSR3] = "AMD FSR 3",
+    [UI_MENU_FRAME_GEN_DLSSG] = "NVIDIA DLSS-G", [UI_MENU_DLSSG_MULTIPLIER] = "Множитель DLSS-G",
+    [UI_MENU_DLSSG_MULTIPLIER_DESC] = "Сколько кадров показывается на каждый кадр, нарисованный игрой. «Авто» меняет его, от нуля до 6x, чтобы достичь цели DLSS-G. Больше 2x требует видеокарту RTX 50.",
+    [UI_MENU_DLSSG_AUTO] = "Авто", [UI_MENU_DLSSG_AUTO_NOW] = "сейчас %s",
+    [UI_MENU_DLSSG_TARGET] = "Цель DLSS-G",
+    [UI_MENU_DLSSG_TARGET_DESC] = "Частота показываемых кадров, к которой стремится «Авто». «Как у монитора» — частота экрана, на котором находится окно.",
     [UI_MENU_FRAME_GEN_DESC] = "Сгенерированный кадр между каждыми двумя, что рисует игра: на экране вдвое больше "
                                "кадров, игра идёт на половине лимита, управление отвечает примерно на полкадра позже. "
-                               "Для мониторов от 120 Гц. Не работает с DLSS и HDR. Применяется сразу.",
+                               "Для мониторов от 120 Гц. Не работает с DLSS и HDR. Применяется сразу. NVIDIA DLSS-G (RTX 40 и новее, с DLL от NVIDIA рядом с totk.exe) работает и с DLSS, и с HDR и включается после перезапуска.",
     [UI_MENU_REALTIME] = "Скорость игры по часам",
     [UI_MENU_REALTIME_DESC] = "Игра идёт по реальному времени, медленный кадр её не замедляет.",
     [UI_MENU_CLOTH_REALTIME] = "Ткань по часам",
@@ -1695,9 +1709,14 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_QUEUE_DESC] = "O jogo começa um quadro enquanto o anterior espera a vez de aparecer: muito menos quadros "
                                  "perdidos no limite, com até um quadro a mais de atraso na entrada. Vale na hora.",
     [UI_MENU_FRAME_GEN] = "Geração de quadros", [UI_MENU_FRAME_GEN_OFF] = "Desligado", [UI_MENU_FRAME_GEN_FSR3] = "AMD FSR 3",
+    [UI_MENU_FRAME_GEN_DLSSG] = "NVIDIA DLSS-G", [UI_MENU_DLSSG_MULTIPLIER] = "Multiplicador do DLSS-G",
+    [UI_MENU_DLSSG_MULTIPLIER_DESC] = "Quadros exibidos para cada quadro que o jogo desenha. O modo automático o ajusta, de nenhum a 6x, para chegar ao alvo do DLSS-G. Acima de 2x exige uma placa RTX 50.",
+    [UI_MENU_DLSSG_AUTO] = "Automático", [UI_MENU_DLSSG_AUTO_NOW] = "agora %s",
+    [UI_MENU_DLSSG_TARGET] = "Alvo do DLSS-G",
+    [UI_MENU_DLSSG_TARGET_DESC] = "A taxa de quadros exibidos que o modo automático busca. A taxa do monitor segue a tela onde está a janela.",
     [UI_MENU_FRAME_GEN_DESC] = "Um quadro gerado entre cada dois que o jogo desenha: o dobro de quadros na tela, o "
                                "jogo na metade do limite e os controles cerca de meio quadro mais tarde. Para telas de "
-                               "120 Hz ou mais. Não funciona com DLSS nem HDR. Vale na hora.",
+                               "120 Hz ou mais. Não funciona com DLSS nem HDR. Vale na hora. NVIDIA DLSS-G (RTX 40 ou mais recente, com as DLLs da NVIDIA ao lado do totk.exe) também funciona com DLSS e HDR e vale após reiniciar.",
     [UI_MENU_REALTIME] = "Velocidade do jogo pelo relógio",
     [UI_MENU_REALTIME_DESC] = "Avança o jogo pelo tempo real, para que um quadro lento não deixe o jogo mais lento.",
     [UI_MENU_CLOTH_REALTIME] = "Tecidos pelo relógio",
@@ -2194,6 +2213,8 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_SHADOW_SCALE_DESC] = "Desenha os mapas de sombra do sol essa quantidade de vezes maiores em cada lado "
                                   "que os 960x960 do jogo: bordas de sombra e sombras de folhas mais nítidas. Vale no "
                                   "próximo início.",
+    [UI_MENU_SHADOW_FAR_SCALE] = "Resolução das sombras distantes",
+    [UI_MENU_SHADOW_FAR_SCALE_DESC] = "Resolução do 3º e do 4º mapa de sombra do sol, que cobrem o chão a partir de uns 40 m. Automático: metade da resolução das sombras. Menor é mais rápido e só suaviza as sombras distantes. Vale no próximo início.",
     [UI_MENU_SHADOW_RANGE] = "Alcance das cascatas de sombra",
     [UI_MENU_SHADOW_RANGE_DESC] = "Afasta os degraus em que as sombras ficam mais suaves (20, 40, 80 e 160 m no "
                                   "jogo). Espalha o mapa de sombras por mais terreno: aumente a Resolução das sombras "
@@ -2576,7 +2597,12 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_QUEUE] = "帧队列",
     [UI_MENU_FRAME_QUEUE_DESC] = "前一帧等待显示时游戏就开始绘制下一帧：在帧率上限下掉帧大幅减少，输入延迟最多增加一帧。立即生效。",
     [UI_MENU_FRAME_GEN] = "帧生成", [UI_MENU_FRAME_GEN_OFF] = "关", [UI_MENU_FRAME_GEN_FSR3] = "AMD FSR 3",
-    [UI_MENU_FRAME_GEN_DESC] = "在游戏绘制的每两帧之间插入一帧生成画面：屏幕上的帧数翻倍，游戏以帧率上限的一半运行，操作响应约晚半帧。适合 120 Hz 及以上的显示器。不能与 DLSS 或 HDR 同时使用。立即生效。",
+    [UI_MENU_FRAME_GEN_DLSSG] = "NVIDIA DLSS-G", [UI_MENU_DLSSG_MULTIPLIER] = "DLSS-G 倍率",
+    [UI_MENU_DLSSG_MULTIPLIER_DESC] = "游戏每绘制一帧所显示的帧数。“自动”会在无到 6 倍之间调整，以达到 DLSS-G 目标。高于 2 倍需要 RTX 50 系列显卡。",
+    [UI_MENU_DLSSG_AUTO] = "自动", [UI_MENU_DLSSG_AUTO_NOW] = "当前 %s",
+    [UI_MENU_DLSSG_TARGET] = "DLSS-G 目标",
+    [UI_MENU_DLSSG_TARGET_DESC] = "“自动”力求达到的显示帧率。显示器刷新率取窗口所在屏幕的刷新率。",
+    [UI_MENU_FRAME_GEN_DESC] = "在游戏绘制的每两帧之间插入一帧生成画面：屏幕上的帧数翻倍，游戏以帧率上限的一半运行，操作响应约晚半帧。适合 120 Hz 及以上的显示器。不能与 DLSS 或 HDR 同时使用。立即生效。NVIDIA DLSS-G（RTX 40 及更新，需将 NVIDIA 的 DLL 放在 totk.exe 旁）也可与 DLSS 和 HDR 一起使用，重启后生效。",
     [UI_MENU_REALTIME] = "游戏速度跟随时钟",
     [UI_MENU_REALTIME_DESC] = "按真实时间推进游戏，帧率低时游戏速度也不会变慢。",
     [UI_MENU_CLOTH_REALTIME] = "布料跟随时钟",
@@ -3086,6 +3112,8 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_HUE_DESC] = "火焰、火花等明亮色彩像游戏自身的 SDR 画面一样趋向白色，与它们发出的光一致；0 保持完全饱和。",
     [UI_MENU_SHADOW_SCALE] = "阴影分辨率",
     [UI_MENU_SHADOW_SCALE_DESC] = "将太阳阴影贴图的每条边绘制为游戏 960x960 的若干倍：阴影边缘和树叶阴影更清晰。下次启动时生效。",
+    [UI_MENU_SHADOW_FAR_SCALE] = "远处阴影分辨率",
+    [UI_MENU_SHADOW_FAR_SCALE_DESC] = "第 3 和第 4 张太阳阴影贴图的分辨率，覆盖约 40 米以外的地面。自动：阴影分辨率的一半。越低越快，只会让远处的阴影变柔和。下次启动时生效。",
     [UI_MENU_SHADOW_RANGE] = "阴影级联范围",
     [UI_MENU_SHADOW_RANGE_DESC] = "把阴影变柔和的分界（游戏中为 20、40、80 和 160 米）推得更远。阴影贴图会覆盖更大的地面，请同时提高阴影分辨率。下次启动时生效。",
     [UI_MENU_GRASS_RANGE] = "草地范围",
@@ -3433,6 +3461,8 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Kleine Sonnenschatten, die den Schattenkarten entgehen: an Füßen, unter "
                                      "Steinen, im Gras und in Falten. Nach der Beleuchtung im Bildraum berechnet. "
                                      "Wirkt beim nächsten Start.",
+    [UI_MENU_SHADOW_FAR_SCALE] = "Auflösung ferner Schatten",
+    [UI_MENU_SHADOW_FAR_SCALE_DESC] = "Auflösung der 3. und 4. Sonnen-Schattenkarte, die den Boden ab etwa 40 m abdecken. Automatisch: die Hälfte der Schattenauflösung. Niedriger ist schneller und macht nur ferne Schatten weicher. Wirkt beim nächsten Start.",
     [UI_MENU_SHADOW_RANGE] = "Reichweite der Schattenkaskaden",
     [UI_MENU_SHADOW_RANGE_DESC] = "Verschiebt die Stufen, ab denen Schatten weicher werden (im Spiel 20, 40, 80 und "
                                   "160 m), weiter weg. Verteilt die Schattenkarte auf mehr Boden: Schattenauflösung "
@@ -3517,10 +3547,15 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_GEN] = "Bildgenerierung",
     [UI_MENU_FRAME_GEN_OFF] = "Aus",
     [UI_MENU_FRAME_GEN_FSR3] = "AMD FSR 3",
+    [UI_MENU_FRAME_GEN_DLSSG] = "NVIDIA DLSS-G", [UI_MENU_DLSSG_MULTIPLIER] = "DLSS-G-Multiplikator",
+    [UI_MENU_DLSSG_MULTIPLIER_DESC] = "Angezeigte Bilder pro Bild, das das Spiel zeichnet. Automatisch wählt ihn zwischen keinem und 6x, um das DLSS-G-Ziel zu erreichen. Über 2x ist eine RTX-50-Karte nötig.",
+    [UI_MENU_DLSSG_AUTO] = "Automatisch", [UI_MENU_DLSSG_AUTO_NOW] = "jetzt %s",
+    [UI_MENU_DLSSG_TARGET] = "DLSS-G-Ziel",
+    [UI_MENU_DLSSG_TARGET_DESC] = "Die Rate angezeigter Bilder, die Automatisch anstrebt. Die Monitorfrequenz ist die des Bildschirms, auf dem das Fenster liegt.",
     [UI_MENU_FRAME_GEN_DESC] = "Ein erzeugtes Bild zwischen je zwei, die das Spiel zeichnet: doppelt so viele Bilder "
                                "auf dem Bildschirm, das Spiel bei der halben Bildratenbegrenzung und die Steuerung "
                                "etwa ein halbes Bild später. Für Bildschirme mit 120 Hz und mehr. Nicht mit DLSS oder "
-                               "HDR. Wirkt sofort.",
+                               "HDR. Wirkt sofort. NVIDIA DLSS-G (RTX 40 und neuer, mit NVIDIAs DLLs neben totk.exe) funktioniert auch mit DLSS und HDR und gilt nach einem Neustart.",
     [UI_MENU_REALTIME] = "Spieltempo folgt der Uhr",
     [UI_MENU_REALTIME_DESC] = "Lässt das Spiel nach Echtzeit laufen, sodass ein langsames Bild das Spiel nicht "
                               "verlangsamt.",
@@ -4458,6 +4493,8 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Petites ombres du soleil que les cartes d'ombres manquent : aux pieds, sous les "
                                      "pierres, dans l'herbe et les plis. Calculées à l'écran après l'éclairage. Prend "
                                      "effet au prochain démarrage.",
+    [UI_MENU_SHADOW_FAR_SCALE] = "Résolution des ombres lointaines",
+    [UI_MENU_SHADOW_FAR_SCALE_DESC] = "Résolution des 3e et 4e cartes d'ombres du soleil, qui couvrent le sol à partir d'environ 40 m. Automatique : la moitié de la résolution des ombres. Plus bas est plus rapide et adoucit seulement les ombres lointaines. Prend effet au prochain lancement.",
     [UI_MENU_SHADOW_RANGE] = "Portée des cascades d'ombres",
     [UI_MENU_SHADOW_RANGE_DESC] = "Éloigne les paliers où les ombres deviennent plus douces (20, 40, 80 et 160 m dans "
                                   "le jeu). Étale la carte d'ombres sur plus de terrain : augmentez aussi la "
@@ -4543,10 +4580,15 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_GEN] = "Génération d'images",
     [UI_MENU_FRAME_GEN_OFF] = "Désactivé",
     [UI_MENU_FRAME_GEN_FSR3] = "AMD FSR 3",
+    [UI_MENU_FRAME_GEN_DLSSG] = "NVIDIA DLSS-G", [UI_MENU_DLSSG_MULTIPLIER] = "Multiplicateur DLSS-G",
+    [UI_MENU_DLSSG_MULTIPLIER_DESC] = "Images affichées pour chaque image dessinée par le jeu. Auto le fait varier, d'aucune à 6x, pour atteindre la cible DLSS-G. Au-delà de 2x, il faut une carte RTX 50.",
+    [UI_MENU_DLSSG_AUTO] = "Auto", [UI_MENU_DLSSG_AUTO_NOW] = "actuellement %s",
+    [UI_MENU_DLSSG_TARGET] = "Cible DLSS-G",
+    [UI_MENU_DLSSG_TARGET_DESC] = "Le nombre d'images affichées par seconde que vise Auto. La fréquence de l'écran est celle de l'écran où se trouve la fenêtre.",
     [UI_MENU_FRAME_GEN_DESC] = "Une image générée entre chaque paire d'images que dessine le jeu : deux fois plus "
                                "d'images à l'écran, le jeu à la moitié de la limite d'images et les commandes environ "
                                "une demi-image plus tard. Pour les écrans de 120 Hz et plus. Pas avec DLSS ni HDR. "
-                               "S'applique immédiatement.",
+                               "S'applique immédiatement. NVIDIA DLSS-G (RTX 40 et plus récentes, avec les DLL de NVIDIA à côté de totk.exe) fonctionne aussi avec DLSS et HDR et s'applique après un redémarrage.",
     [UI_MENU_REALTIME] = "Vitesse du jeu selon l'horloge",
     [UI_MENU_REALTIME_DESC] = "Fait avancer le jeu en temps réel, pour qu'une image lente ne ralentisse pas le jeu.",
     [UI_MENU_CLOTH_REALTIME] = "Tissus selon l'horloge",
@@ -5485,6 +5527,8 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Pequeñas sombras del sol que los mapas de sombras no captan: en los pies, bajo "
                                      "las piedras, en la hierba y en los pliegues. Calculadas en pantalla tras la "
                                      "iluminación. Se aplica en el próximo inicio.",
+    [UI_MENU_SHADOW_FAR_SCALE] = "Resolución de sombras lejanas",
+    [UI_MENU_SHADOW_FAR_SCALE_DESC] = "Resolución del 3.º y 4.º mapa de sombras del sol, que cubren el suelo a partir de unos 40 m. Automático: la mitad de la resolución de sombras. Más bajo es más rápido y solo suaviza las sombras lejanas. Se aplica en el próximo inicio.",
     [UI_MENU_SHADOW_RANGE] = "Alcance de las cascadas de sombras",
     [UI_MENU_SHADOW_RANGE_DESC] = "Aleja los escalones donde las sombras se vuelven más suaves (20, 40, 80 y 160 m en "
                                   "el juego). Reparte el mapa de sombras sobre más terreno: sube también la "
@@ -5568,10 +5612,15 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_GEN] = "Generación de fotogramas",
     [UI_MENU_FRAME_GEN_OFF] = "No",
     [UI_MENU_FRAME_GEN_FSR3] = "AMD FSR 3",
+    [UI_MENU_FRAME_GEN_DLSSG] = "NVIDIA DLSS-G", [UI_MENU_DLSSG_MULTIPLIER] = "Multiplicador de DLSS-G",
+    [UI_MENU_DLSSG_MULTIPLIER_DESC] = "Imágenes mostradas por cada imagen que dibuja el juego. Automático lo cambia, de ninguna a 6x, para alcanzar el objetivo de DLSS-G. Más de 2x requiere una tarjeta RTX 50.",
+    [UI_MENU_DLSSG_AUTO] = "Automático", [UI_MENU_DLSSG_AUTO_NOW] = "ahora %s",
+    [UI_MENU_DLSSG_TARGET] = "Objetivo de DLSS-G",
+    [UI_MENU_DLSSG_TARGET_DESC] = "La tasa de imágenes mostradas que busca Automático. La frecuencia del monitor es la de la pantalla donde está la ventana.",
     [UI_MENU_FRAME_GEN_DESC] = "Una imagen generada entre cada dos que dibuja el juego: el doble de imágenes en "
                                "pantalla, el juego a la mitad del límite de fotogramas y los controles, alrededor de "
                                "medio fotograma más tarde. Para pantallas de 120 Hz o más. No funciona con DLSS ni "
-                               "HDR. Se aplica al momento.",
+                               "HDR. Se aplica al momento. NVIDIA DLSS-G (RTX 40 y posteriores, con las DLL de NVIDIA junto a totk.exe) también funciona con DLSS y HDR y se aplica tras reiniciar.",
     [UI_MENU_REALTIME] = "Velocidad del juego según el reloj",
     [UI_MENU_REALTIME_DESC] = "Avanza el juego según el tiempo real, para que un fotograma lento no ralentice el "
                               "juego.",
@@ -6492,6 +6541,8 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Piccole ombre del sole che le mappe delle ombre non colgono: ai piedi, sotto le "
                                      "pietre, nell'erba e nelle pieghe. Calcolate sullo schermo dopo l'illuminazione. "
                                      "Ha effetto al prossimo avvio.",
+    [UI_MENU_SHADOW_FAR_SCALE] = "Risoluzione delle ombre lontane",
+    [UI_MENU_SHADOW_FAR_SCALE_DESC] = "Risoluzione della 3ª e 4ª mappa d'ombra del sole, che coprono il terreno da circa 40 m in poi. Automatica: metà della risoluzione delle ombre. Più bassa è più veloce e ammorbidisce solo le ombre lontane. Vale dal prossimo avvio.",
     [UI_MENU_SHADOW_RANGE] = "Portata delle cascate di ombre",
     [UI_MENU_SHADOW_RANGE_DESC] = "Allontana i gradini in cui le ombre diventano più morbide (20, 40, 80 e 160 m nel "
                                   "gioco). Distribuisce la mappa delle ombre su più terreno: aumenta anche la "
@@ -6575,10 +6626,15 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_GEN] = "Generazione fotogrammi",
     [UI_MENU_FRAME_GEN_OFF] = "No",
     [UI_MENU_FRAME_GEN_FSR3] = "AMD FSR 3",
+    [UI_MENU_FRAME_GEN_DLSSG] = "NVIDIA DLSS-G", [UI_MENU_DLSSG_MULTIPLIER] = "Moltiplicatore DLSS-G",
+    [UI_MENU_DLSSG_MULTIPLIER_DESC] = "Immagini mostrate per ogni immagine disegnata dal gioco. Automatico lo cambia, da nessuna a 6x, per raggiungere l'obiettivo DLSS-G. Oltre 2x serve una scheda RTX 50.",
+    [UI_MENU_DLSSG_AUTO] = "Automatico", [UI_MENU_DLSSG_AUTO_NOW] = "ora %s",
+    [UI_MENU_DLSSG_TARGET] = "Obiettivo DLSS-G",
+    [UI_MENU_DLSSG_TARGET_DESC] = "La frequenza di immagini mostrate a cui punta Automatico. La frequenza del monitor è quella dello schermo su cui si trova la finestra.",
     [UI_MENU_FRAME_GEN_DESC] = "Un'immagine generata tra ogni due che il gioco disegna: il doppio delle immagini "
                                "sullo schermo, il gioco a metà del limite fotogrammi e i comandi circa mezzo "
                                "fotogramma più tardi. Per schermi da 120 Hz in su. Non con DLSS o HDR. Si applica "
-                               "subito.",
+                               "subito. NVIDIA DLSS-G (RTX 40 e successive, con le DLL di NVIDIA accanto a totk.exe) funziona anche con DLSS e HDR e si applica dopo un riavvio.",
     [UI_MENU_REALTIME] = "Velocità del gioco secondo l'orologio",
     [UI_MENU_REALTIME_DESC] = "Fa avanzare il gioco in tempo reale, così un fotogramma lento non rallenta il gioco.",
     [UI_MENU_CLOTH_REALTIME] = "Tessuti secondo l'orologio",
@@ -7505,6 +7561,8 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Kleine zonneschaduwen die de schaduwkaarten missen: bij voeten, onder stenen, "
                                      "in gras en plooien. Na de belichting op het scherm berekend. Werkt bij de "
                                      "volgende start.",
+    [UI_MENU_SHADOW_FAR_SCALE] = "Resolutie verre schaduwen",
+    [UI_MENU_SHADOW_FAR_SCALE_DESC] = "Resolutie van de 3e en 4e zonneschaduwkaart, die de grond vanaf ongeveer 40 m bedekken. Automatisch: de helft van de schaduwresolutie. Lager is sneller en maakt alleen verre schaduwen zachter. Werkt bij de volgende start.",
     [UI_MENU_SHADOW_RANGE] = "Bereik van schaduwcascades",
     [UI_MENU_SHADOW_RANGE_DESC] = "Verlegt de stappen waar schaduwen zachter worden (in het spel 20, 40, 80 en 160 m) "
                                   "verder weg. Spreidt de schaduwkaart over meer grond: verhoog de schaduwresolutie "
@@ -7587,10 +7645,15 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_GEN] = "Beeldgeneratie",
     [UI_MENU_FRAME_GEN_OFF] = "Uit",
     [UI_MENU_FRAME_GEN_FSR3] = "AMD FSR 3",
+    [UI_MENU_FRAME_GEN_DLSSG] = "NVIDIA DLSS-G", [UI_MENU_DLSSG_MULTIPLIER] = "DLSS-G-vermenigvuldiger",
+    [UI_MENU_DLSSG_MULTIPLIER_DESC] = "Getoonde beelden per beeld dat het spel tekent. Automatisch past dit aan, van geen tot 6x, om het DLSS-G-doel te halen. Boven 2x is een RTX 50-kaart nodig.",
+    [UI_MENU_DLSSG_AUTO] = "Automatisch", [UI_MENU_DLSSG_AUTO_NOW] = "nu %s",
+    [UI_MENU_DLSSG_TARGET] = "DLSS-G-doel",
+    [UI_MENU_DLSSG_TARGET_DESC] = "Het aantal getoonde beelden per seconde waar Automatisch naar streeft. De monitorfrequentie is die van het scherm waarop het venster staat.",
     [UI_MENU_FRAME_GEN_DESC] = "Een gegenereerd beeld tussen elke twee die het spel tekent: twee keer zoveel beelden "
                                "op het scherm, het spel op de helft van de beeldlimiet en de besturing ongeveer een "
                                "half beeld later. Voor schermen van 120 Hz en meer. Niet met DLSS of HDR. Werkt "
-                               "meteen.",
+                               "meteen. NVIDIA DLSS-G (RTX 40 en nieuwer, met de DLL's van NVIDIA naast totk.exe) werkt ook met DLSS en HDR en geldt na een herstart.",
     [UI_MENU_REALTIME] = "Spelsnelheid volgt de klok",
     [UI_MENU_REALTIME_DESC] = "Laat het spel in echte tijd lopen, zodat een traag beeld het spel niet vertraagt.",
     [UI_MENU_CLOTH_REALTIME] = "Stof op de klok",
@@ -8473,6 +8536,8 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_PCSS_DESC] = "物体が地面に接する部分では太陽の影をくっきりと、影が遠くに落ちるほど柔らかくします (PCSS)。0 でゲームのフィルターのままです。次回の起動時に反映されます。",
     [UI_MENU_CONTACT_SHADOWS] = "接触影",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "シャドウマップが拾えない小さな太陽の影です。足元、石の下、草むら、くぼみなど。ライティングの後に画面上で計算します。次回の起動時に反映されます。",
+    [UI_MENU_SHADOW_FAR_SCALE] = "遠くの影の解像度",
+    [UI_MENU_SHADOW_FAR_SCALE_DESC] = "約 40 m より先の地面を覆う、3 枚目と 4 枚目の太陽シャドウマップの解像度です。自動：影の解像度の半分。低いほど速く、遠くの影がやわらかくなるだけです。次回の起動から有効です。",
     [UI_MENU_SHADOW_RANGE] = "影のカスケード範囲",
     [UI_MENU_SHADOW_RANGE_DESC] = "影が柔らかくなる段階 (ゲームでは 20、40、80、160 m) をより遠くに移します。シャドウマップがより広い範囲に広がるの"
                                   "で、影の解像度も一緒に上げてください。次回の起動時に反映されます。",
@@ -8543,8 +8608,13 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_GEN] = "フレーム生成",
     [UI_MENU_FRAME_GEN_OFF] = "オフ",
     [UI_MENU_FRAME_GEN_FSR3] = "AMD FSR 3",
+    [UI_MENU_FRAME_GEN_DLSSG] = "NVIDIA DLSS-G", [UI_MENU_DLSSG_MULTIPLIER] = "DLSS-G 倍率",
+    [UI_MENU_DLSSG_MULTIPLIER_DESC] = "ゲームが描く 1 枚ごとに表示する画像の数です。「自動」はなしから 6x の間で変え、DLSS-G の目標に合わせます。2x を超えるには RTX 50 シリーズが必要です。",
+    [UI_MENU_DLSSG_AUTO] = "自動", [UI_MENU_DLSSG_AUTO_NOW] = "現在 %s",
+    [UI_MENU_DLSSG_TARGET] = "DLSS-G の目標",
+    [UI_MENU_DLSSG_TARGET_DESC] = "「自動」が目指す表示フレームレートです。モニターのリフレッシュレートはウィンドウがある画面のものです。",
     [UI_MENU_FRAME_GEN_DESC] = "ゲームが描く 2 枚の画像の間に、生成した画像を 1 枚入れます: 画面上の画像は 2 倍になり、ゲームはフレーム上限の半分で動き、操作は約半フレーム遅れます。120 "
-                               "Hz 以上のディスプレイ向けです。DLSS や HDR とは併用できません。すぐに反映されます。",
+                               "Hz 以上のディスプレイ向けです。DLSS や HDR とは併用できません。すぐに反映されます。NVIDIA DLSS-G（RTX 40 以降、totk.exe と同じフォルダーに NVIDIA の DLL が必要）は DLSS や HDR とも使え、再起動後に反映されます。",
     [UI_MENU_REALTIME] = "ゲーム速度を時計に合わせる",
     [UI_MENU_REALTIME_DESC] = "ゲームを実時間で進め、遅いフレームがあってもゲームが遅くならないようにします。",
     [UI_MENU_CLOTH_REALTIME] = "布を時計に合わせる",
@@ -9328,6 +9398,8 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS] = "접촉 그림자",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "그림자 맵이 놓치는 작은 태양 그림자입니다. 발밑, 돌 아래, 풀숲, 움푹한 곳 등. 조명 후 화면 공간에서 계산합니다. 다음 실행 시 "
                                      "적용됩니다.",
+    [UI_MENU_SHADOW_FAR_SCALE] = "먼 그림자 해상도",
+    [UI_MENU_SHADOW_FAR_SCALE_DESC] = "약 40 m부터 지면을 덮는 3번째와 4번째 태양 그림자 맵의 해상도입니다. 자동: 그림자 해상도의 절반. 낮을수록 빠르며 먼 그림자만 부드러워집니다. 다음 실행부터 적용됩니다.",
     [UI_MENU_SHADOW_RANGE] = "그림자 단계 범위",
     [UI_MENU_SHADOW_RANGE_DESC] = "그림자가 부드러워지는 단계(게임에서는 20, 40, 80, 160 m)를 더 멀리 옮깁니다. 그림자 맵이 더 넓은 범위에 퍼지므로 그림자 해상도도 "
                                   "함께 올리세요. 다음 실행 시 적용됩니다.",
@@ -9398,8 +9470,13 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_GEN] = "프레임 생성",
     [UI_MENU_FRAME_GEN_OFF] = "끄기",
     [UI_MENU_FRAME_GEN_FSR3] = "AMD FSR 3",
+    [UI_MENU_FRAME_GEN_DLSSG] = "NVIDIA DLSS-G", [UI_MENU_DLSSG_MULTIPLIER] = "DLSS-G 배율",
+    [UI_MENU_DLSSG_MULTIPLIER_DESC] = "게임이 그리는 프레임 하나당 표시되는 프레임 수입니다. 자동은 DLSS-G 목표에 맞추려고 없음부터 6x까지 바꿉니다. 2x를 넘으려면 RTX 50 그래픽카드가 필요합니다.",
+    [UI_MENU_DLSSG_AUTO] = "자동", [UI_MENU_DLSSG_AUTO_NOW] = "현재 %s",
+    [UI_MENU_DLSSG_TARGET] = "DLSS-G 목표",
+    [UI_MENU_DLSSG_TARGET_DESC] = "자동이 맞추려는 표시 프레임 속도입니다. 모니터 주사율은 창이 있는 화면의 주사율입니다.",
     [UI_MENU_FRAME_GEN_DESC] = "게임이 그리는 두 프레임 사이마다 생성된 프레임을 넣습니다. 화면의 프레임은 두 배가 되고, 게임은 프레임 제한의 절반으로 돌며 조작은 약 반 프레임 "
-                               "늦어집니다. 120 Hz 이상 디스플레이용입니다. DLSS나 HDR과는 함께 쓸 수 없습니다. 즉시 적용됩니다.",
+                               "늦어집니다. 120 Hz 이상 디스플레이용입니다. DLSS나 HDR과는 함께 쓸 수 없습니다. 즉시 적용됩니다. NVIDIA DLSS-G(RTX 40 이상, totk.exe 옆에 NVIDIA DLL 필요)는 DLSS 및 HDR과도 함께 쓸 수 있으며 다시 시작한 뒤 적용됩니다.",
     [UI_MENU_REALTIME] = "게임 속도를 시계에 맞추기",
     [UI_MENU_REALTIME_DESC] = "게임을 실제 시간에 맞춰 진행해 느린 프레임이 있어도 게임이 느려지지 않게 합니다.",
     [UI_MENU_CLOTH_REALTIME] = "천을 시계에 맞추기",
@@ -10179,6 +10256,8 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS] = "Bóng tiếp xúc",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Các bóng mặt trời nhỏ mà bản đồ bóng bỏ sót: ở chân, dưới đá, trong cỏ và các khe. "
                                      "Được dò trên màn hình sau khi chiếu sáng. Có hiệu lực từ lần khởi động kế tiếp.",
+    [UI_MENU_SHADOW_FAR_SCALE] = "Độ phân giải bóng xa",
+    [UI_MENU_SHADOW_FAR_SCALE_DESC] = "Độ phân giải của bản đồ bóng mặt trời thứ 3 và thứ 4, phủ mặt đất từ khoảng 40 m trở đi. Tự động: một nửa độ phân giải bóng. Thấp hơn thì nhanh hơn và chỉ làm bóng ở xa mềm hơn. Có hiệu lực từ lần khởi động sau.",
     [UI_MENU_SHADOW_RANGE] = "Tầm cascade bóng",
     [UI_MENU_SHADOW_RANGE_DESC] = "Dời các bậc mà bóng chuyển sang mềm hơn (20, 40, 80 và 160 m của game) ra xa hơn. Bản đồ "
                                   "bóng trải trên vùng đất rộng hơn: hãy tăng Độ phân giải bóng cùng lúc. Có hiệu lực từ "
@@ -10244,9 +10323,14 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_FRAME_QUEUE_DESC] = "Game bắt đầu một khung hình trong lúc khung trước đang chờ đến lượt lên màn hình: ít rớt "
                                  "khung hơn hẳn ở mức giới hạn, đổi lại trễ điều khiển thêm tối đa một khung hình. Áp dụng ngay.",
     [UI_MENU_FRAME_GEN] = "Tạo khung hình", [UI_MENU_FRAME_GEN_OFF] = "Tắt", [UI_MENU_FRAME_GEN_FSR3] = "AMD FSR 3",
+    [UI_MENU_FRAME_GEN_DLSSG] = "NVIDIA DLSS-G", [UI_MENU_DLSSG_MULTIPLIER] = "Hệ số DLSS-G",
+    [UI_MENU_DLSSG_MULTIPLIER_DESC] = "Số hình hiển thị cho mỗi hình game vẽ. Tự động đổi nó, từ không đến 6x, để đạt mục tiêu DLSS-G. Trên 2x cần card RTX 50.",
+    [UI_MENU_DLSSG_AUTO] = "Tự động", [UI_MENU_DLSSG_AUTO_NOW] = "hiện tại %s",
+    [UI_MENU_DLSSG_TARGET] = "Mục tiêu DLSS-G",
+    [UI_MENU_DLSSG_TARGET_DESC] = "Số hình hiển thị mỗi giây mà Tự động hướng tới. Tần số màn hình là của màn hình đang chứa cửa sổ.",
     [UI_MENU_FRAME_GEN_DESC] = "Một hình được tạo ra giữa mỗi hai hình game vẽ: số hình trên màn hình gấp đôi, game chạy ở "
                                "một nửa giới hạn khung hình và điều khiển trễ thêm khoảng nửa khung hình. Dành cho màn hình "
-                               "từ 120 Hz trở lên. Không dùng cùng DLSS hoặc HDR. Áp dụng ngay.",
+                               "từ 120 Hz trở lên. Không dùng cùng DLSS hoặc HDR. Áp dụng ngay. NVIDIA DLSS-G (RTX 40 trở lên, cần các DLL của NVIDIA cạnh totk.exe) cũng chạy được với DLSS và HDR và áp dụng sau khi khởi động lại.",
     [UI_MENU_REALTIME] = "Tốc độ game theo đồng hồ",
     [UI_MENU_REALTIME_DESC] = "Chạy game theo thời gian thực, để một khung hình chậm không làm game chậm theo.",
     [UI_MENU_CLOTH_REALTIME] = "Vải theo đồng hồ",

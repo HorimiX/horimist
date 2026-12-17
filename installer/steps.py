@@ -1,5 +1,5 @@
-"""The twelve setup steps of docs/installer.md: check, kit, fonts, extract, lift, compile, prepare, pc_prompts,
-shapes, dlss, fsr, cleanup.
+"""The thirteen setup steps of docs/installer.md: check, kit, fonts, extract, lift, compile, prepare, pc_prompts,
+shapes, dlss, dlssg, fsr, cleanup.
 
 Extraction runs in this process through tools/extract.py (the package's sibling tools/, which ships with it): it copies
 the ExeFS the player dumped and packs or copies their RomFS, checked by its content digest (tools/romfs_digest.py);
@@ -31,6 +31,7 @@ has code cheats the build lacks (runtime/cheats.c).
 """
 import hashlib
 import http.client
+import io
 import json
 import os
 import re
@@ -40,6 +41,8 @@ import subprocess
 import sys
 import time
 import urllib.request
+import zipfile
+import zlib
 from pathlib import Path
 
 if os.name == 'nt':
@@ -1752,6 +1755,166 @@ class Dlss(Step):
         return {'installed': DLSS_VERSION}
 
 
+# ---- 7b. NVIDIA DLSS frame generation
+
+# frame_gen = dlssg (runtime/vk_dlssg.cpp) runs through NVIDIA Streamline: five Streamline DLLs (MIT) and NVIDIA's DLSS
+# frame generation library (NVIDIA RTX SDK license), which totk.exe loads from its folder. The setup does not ship them:
+# with --dlss on an RTX GPU it reads those six files out of NVIDIA's own SDK release zip on GitHub at a pinned version,
+# with HTTP range requests (about 11 MB of the 276 MB zip), and checks their hashes. The game runs without them.
+SL_VERSION = '2.14.16'
+SL_URL = f'https://github.com/NVIDIA-RTX/Streamline/releases/download/v{SL_VERSION}/streamline-sdk-v{SL_VERSION}.zip'
+SL_ZIP_SIZE = 276016170
+SL_DIR = 'bin/x64/'   # the release builds; bin/x64/development holds others under the same names
+SL_FILES = (   # name, size, SHA-256; the list launcher/src/installs.rs DLSSG_FILES checks
+    ('sl.interposer.dll', 652928, 'b1d7395aebd7b9722841d64dcf7433680020b6a8e421f851c16d5ba0c2182edf'),
+    ('sl.common.dll', 843904, '38eea3b4209afc455636ea372b5933d65fcc13becec6c84d101dcfc4d8648f75'),
+    ('sl.dlss_g.dll', 637056, '3ed9538df724993bea8a050195a6a78b9c8c8a566d5b05ade477aab3c390e90f'),
+    ('sl.reflex.dll', 388736, '443577e869352436ff7ec8f4d9c90418d3e95368436ce219261e0f4f07a38122'),
+    ('sl.pcl.dll', 360064, '5698c38e722318681f215c9fe68e45b9bedd51378acc699d8eee26e961e57770'),
+    ('nvngx_dlssg.dll', 7506544, '8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7'),
+)
+SL_LICENSE = 'https://github.com/NVIDIA-RTX/Streamline (license.txt; nvngx_dlssg.dll: NVIDIA RTX SDK license)'
+
+
+class RangeReader(io.RawIOBase):
+    """A read-only, seekable view of a remote file of a known size, fetched in 1 MiB blocks by HTTP Range requests, for
+    zipfile: reading a few members of a large zip fetches its central directory and those members only. A server that
+    answers with the whole file, or a file of another size, raises OSError."""
+
+    BLOCK = 1 << 20
+
+    def __init__(self, url, size):
+        super().__init__()
+        self.url, self.size, self.pos, self.blocks = url, size, 0, {}
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self.pos
+
+    def seek(self, offset, whence=io.SEEK_SET):
+        base = {io.SEEK_SET: 0, io.SEEK_CUR: self.pos, io.SEEK_END: self.size}[whence]
+        self.pos = max(0, base + offset)
+        return self.pos
+
+    def block(self, i):
+        if i not in self.blocks:
+            start = i * self.BLOCK
+            end = min(start + self.BLOCK, self.size) - 1
+            req = urllib.request.Request(self.url, headers={'Range': f'bytes={start}-{end}'})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                total = (r.headers.get('Content-Range') or '').rpartition('/')[2]
+                if getattr(r, 'status', None) != 206 or total != str(self.size):
+                    raise OSError(f'no range answer for bytes {start}-{end} of {self.size} '
+                                  f'(status {getattr(r, "status", None)}, Content-Range total {total or "none"})')
+                data = r.read()
+            if len(data) != end - start + 1:
+                raise OSError(f'{len(data)} bytes for the range {start}-{end}')
+            if len(self.blocks) >= 8:   # zipfile reads forward: a few blocks are enough
+                self.blocks.pop(next(iter(self.blocks)))
+            self.blocks[i] = data
+        return self.blocks[i]
+
+    def readinto(self, b):
+        n = min(len(b), self.size - self.pos)
+        if n <= 0:
+            return 0
+        i, off = divmod(self.pos, self.BLOCK)
+        chunk = self.block(i)[off:off + n]
+        b[:len(chunk)] = chunk
+        self.pos += len(chunk)
+        return len(chunk)
+
+
+class Dlssg(Step):
+    """With --dlss on Windows and an NVIDIA RTX GPU: the Streamline files of frame_gen = dlssg next to totk.exe. Files
+    the player put there (another Streamline version) are kept, all six, as the FSR step does: a mix of versions does
+    not load. A failed download warns and is tried again on the next run; the game runs without them."""
+
+    id = 'dlssg'
+
+    def key(self, ctx):
+        if not getattr(ctx.options, 'dlss', False):
+            return fingerprint('dlssg-1', 'off')
+        return fingerprint('dlssg-1', SL_VERSION, *(sha for _, _, sha in SL_FILES))
+
+    def current(self, ctx, record):
+        if record.get('failed'):
+            return False
+        if record.get('skipped') == 'no_rtx':
+            return os.name != 'nt' or not nvidia_rtx(getattr(ctx, 'host', None))
+        if record.get('skipped') == 'not_windows':
+            return os.name != 'nt'
+        if record.get('kept'):
+            # as in Fsr.current: a differing file still belongs to the player; with only pinned files left, a missing
+            # one is downloaded again
+            present = [(ctx.dest / name, sha) for name, _, sha in SL_FILES if (ctx.dest / name).is_file()]
+            return any(file_sha256(path) != sha for path, sha in present) or len(present) == len(SL_FILES)
+        return not record.get('installed') or all((ctx.dest / name).is_file() for name, _, _ in SL_FILES)
+
+    def run(self, ctx):
+        if not getattr(ctx.options, 'dlss', False):
+            return {}
+        if os.name != 'nt':
+            return {'skipped': 'not_windows'}
+        rep = ctx.reporter
+        if not nvidia_rtx(getattr(ctx, 'host', None)):
+            rep.log('dlssg: no NVIDIA RTX GPU among the Vulkan devices, nothing downloaded')
+            return {'skipped': 'no_rtx'}
+        other = [ctx.dest / name for name, _, sha in SL_FILES
+                 if (ctx.dest / name).is_file() and file_sha256(ctx.dest / name) != sha]
+        if other:
+            rep.warning('warn.dlssg_kept', path=str(other[0]))
+            return {'kept': True}
+        missing = [(name, size, sha) for name, size, sha in SL_FILES if not (ctx.dest / name).is_file()]
+        if not missing:
+            return {'installed': SL_VERSION}
+        total, done = sum(size for _, size, _ in missing), 0
+        rep.progress('dlssg', 'download', 0, total, 'bytes', force=True)
+        rep.log(f'dlssg: {SL_URL}, {len(missing)} files from {SL_DIR} (license {SL_LICENSE})')
+        parts, published = [], []
+        try:
+            ctx.temp.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(io.BufferedReader(RangeReader(SL_URL, SL_ZIP_SIZE), RangeReader.BLOCK)) as z:
+                for name, size, sha in missing:
+                    part = ctx.temp / (name + '.part')
+                    parts.append(part)
+                    h, got = hashlib.sha256(), 0
+                    with z.open(SL_DIR + name) as src, open(part, 'wb') as f:
+                        while block := src.read(1 << 20):
+                            f.write(block)
+                            h.update(block)
+                            got += len(block)
+                            rep.progress('dlssg', 'download', min(done + got, total), total, 'bytes')
+                    if got != size or h.hexdigest() != sha:
+                        raise OSError(f'{name}: {got} bytes, SHA-256 {h.hexdigest()[:16]}, not the expected file')
+                    done += size
+            # every file checked before any is published, as the FSR step does
+            for (name, _, _), part in zip(missing, parts):
+                target = ctx.dest / name
+                replace_file(part, target)
+                published.append(target)
+                remove(part)
+        # urllib's errors, timeouts, a bad file, a zip without the member (KeyError) or a broken one (BadZipFile, and
+        # zlib.error, EOFError or NotImplementedError from a damaged member)
+        except (OSError, http.client.HTTPException, KeyError, zipfile.BadZipFile, zlib.error, EOFError,
+                NotImplementedError, KeyboardInterrupt) as e:
+            for path in [*published, *parts]:
+                try:
+                    remove(path)
+                except OSError as cleanup_error:
+                    rep.log(f'dlssg: could not remove incomplete install file {path}: {cleanup_error}')
+            if isinstance(e, KeyboardInterrupt):
+                raise
+            rep.warning('warn.dlssg_download_failed', url=SL_URL, detail=str(e)[:300])
+            return {'failed': True}
+        return {'installed': SL_VERSION}
+
+
 # ---- 8. AMD FSR
 
 # AMD's FSR 4 for scene_upscaler = fsr4 (runtime/vk_ffx.c): the ffx-api loader and the upscaler effect, which the
@@ -1929,5 +2092,5 @@ def romfs_problem(romfs, expected):
 
 
 def all_steps():
-    return [Check(), Kit(), Fonts(), Extract(), Lift(), Compile(), Prepare(), PcPrompts(), Shapes(), Dlss(), Fsr(),
+    return [Check(), Kit(), Fonts(), Extract(), Lift(), Compile(), Prepare(), PcPrompts(), Shapes(), Dlss(), Dlssg(), Fsr(),
             Cleanup()]

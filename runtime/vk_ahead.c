@@ -117,11 +117,14 @@ void vk_ahead_init(void) {
         g->queries = rt_knob("SYNC_AHEAD_QUERIES", "0");
         g->parts = rt_knob("SYNC_AHEAD_PARTS", "1");
         g->mask = rt_knob("SYNC_AHEAD_MASK", "1");
+        // A submission that binds a storage slot the game reads back is recorded on one thread, where its writes keep
+        // their part (vk_memory.c vk_mem_readback_page, vk_exec.c vk_exec_record).
+        g->read_seq = g->reads && g->parts && rt_knob("SYNC_AHEAD_READ_SEQ", "1");
         rt_log("sync-ahead: in place (no shadow storage), memory %s; guards: mirror syncs staged %d, write-backs "
                "merged %d, deswizzle of rewritten textures on the CPU %d, invalidates wait for the writer %d, one-off "
                "small targets %d, samples-passed reports %d; waits for the writing part %d; staged syncs past change "
-               "masks %d", vk_mirror_on ? "mirror" : "import", g->msync, g->wbmerge, g->deswz, g->reads, g->oneshot,
-               g->queries, g->parts, g->mask);
+               "masks %d; readback submissions on one thread %d", vk_mirror_on ? "mirror" : "import", g->msync,
+               g->wbmerge, g->deswz, g->reads, g->oneshot, g->queries, g->parts, g->mask, g->read_seq);
     }
     vk_ahead_on = check || (vk_ahead_g.lag && rt_knob("SYNC_AHEAD_CHECK", "0"));
     if (!vk_ahead_on) return;

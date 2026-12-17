@@ -118,9 +118,34 @@ class ScanTest(unittest.TestCase):
         self.assertTrue((out / 'NOTICE.txt').is_file())
         self.assertEqual(release_scan.scan(out, release=True), [])
         log = subprocess.run(['git', 'log', '--format=%s'], cwd=out, capture_output=True, text=True, check=True).stdout
-        self.assertEqual(log.splitlines(), ['Horimist 1.0.0-rc1'])
+        version = (ROOT / 'VERSION').read_text(encoding='ascii').strip()
+        self.assertEqual(log.splitlines(), [f'Horimist {version}'])
         remotes = subprocess.run(['git', 'remote'], cwd=out, capture_output=True, text=True, check=True).stdout
         self.assertEqual(remotes.strip(), '')
+
+    def test_public_tree_onto_history(self):
+        """--onto clones the public repository and commits the new tree on top of its history: the old commit stays,
+        a file the new tree no longer has goes, and the clone keeps no remote."""
+        base = self.root / 'base'
+        base.mkdir()
+        git = lambda *a, cwd=base: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *a], cwd=cwd,
+                                                  capture_output=True, text=True, check=True).stdout
+        git('init', '-q', '-b', 'main')
+        (base / 'stale.txt').write_text('gone in the next release\n')
+        git('add', '-A')
+        git('commit', '-q', '-m', 'Horimist 1.0.0-rc1')
+        out = self.root / 'public'
+        r = subprocess.run([sys.executable, str(ROOT / 'tools' / 'make_public_tree.py'), '--out', str(out),
+                            '--onto', str(base)], capture_output=True, text=True, cwd=ROOT)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        version = (ROOT / 'VERSION').read_text(encoding='ascii').strip()
+        log = git('log', '--format=%s', cwd=out)
+        self.assertEqual(log.splitlines(), [f'Horimist {version}', 'Horimist 1.0.0-rc1'])
+        self.assertFalse((out / 'stale.txt').exists())
+        self.assertTrue((out / 'NOTICE.txt').is_file())
+        self.assertFalse((out / 'docs' / 'superpowers').exists())
+        self.assertEqual(git('remote', cwd=out).strip(), '')
+        self.assertEqual(git('status', '--porcelain', cwd=out).strip(), '')
 
     def test_release_carries_every_licence_text(self):
         """Licence texts the 1.0.0-rc1 audit found missing from the release folder (Dear ImGui and Roboto are built

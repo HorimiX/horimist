@@ -402,6 +402,12 @@ void vk_mem_shadow_prologue(VkCommandBuffer cb, uint64_t fence);
 void vk_mem_shadow_read_log(void);   // at exit, with TOTK_SYNC_AHEAD: the run total of vk_mem_shadow_read's waits
 void vk_mem_verify_log(void);       // at exit, with TOTK_MEMORY=verify: the run total of the mirror verify counts
 void vk_mem_gpu_pending(uint64_t addr, uint64_t size);
+// TOTK_SYNC_AHEAD_READ_SEQ (vk_memory.c): [addr, addr+size) is a small range in a page the game reads back from the
+// GPU; vk_exec.c records a submission that binds such a storage buffer on one thread.
+int vk_mem_readback_page(uint64_t addr, uint64_t size);
+int vk_mem_readback_selftest(void);
+int vk_texture_wb_lag_selftest(void);   // --probe-vkmem: TOTK_WB_LAG's snapshot choice (vk_texture.c lag_pick); 0 passed
+int vk_mem_readback_one_thread(void);   // such a submission goes on one thread now: chunked, the read waits too long
 void vk_gpu_written(uint64_t addr, uint64_t size);
 int vk_mem_flush_add_probe(void);        // --probe-vkexec: the flush range list; 0 or the number of the failed check
 uint64_t vk_mem_mirror_uploaded(void);   // --probe-vkexec: bytes copied into mirrors since the last summary line
@@ -570,6 +576,11 @@ typedef struct {
 // The window texture the backend presents (vk_backend.c): *image and *format become the float picture the game copied
 // into it, when the last draw into it was that copy and the swapchain is HDR10.
 void vk_hdr_present_source(const VkTexImage *win, VkImage *image, VkFormat *format);
+// vk_texture.c, TOTK_SHADOW_FAR_SCALE: the scale a pass into layers [base, base + layers) of img draws at (the far sun
+// cascades of a scaled 4-layer shadow map at the far scale), and each cascade's share of its layer's side for the
+// support buffer (translator patch 0018).
+int vk_shadow_layer_scale(const VkTexImage *img, uint32_t base, uint32_t layers);
+void vk_shadow_layer_uv(float out[4]);
 void vk_hdr_image_gone(VkImage image);
 // vk_caps.null_attach: empty colour slots of a pass get a dummy VK_EXEC_NULL_ATTACH_FMT attachment, and the pipelines
 // name that format for them with writes masked off (vk_exec.c null_attach_view, vk_pipeline.c gkey_fill).

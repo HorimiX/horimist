@@ -23,6 +23,7 @@
 #include "vk_exec.h"
 #include "wb_merge_spv.h"
 #include "platform/platform.h"
+#include "vk_dlssg.h"   // vk_sl: DLSS-G's Streamline sees every device wait
 
 // Timestamps for the tracking cost, in ns; qpc_ms converts.
 static uint64_t qpc(void) { return plat_now_ns(); }
@@ -1642,6 +1643,74 @@ void vk_mem_shadow_read(uint64_t addr, uint64_t size) {
     plat_mutex_unlock(&shadow_lock);
 }
 
+// TOTK_SYNC_AHEAD_READ_SEQ: the 4 KiB pages the game read back while a GPU write into them was still pending, with the
+// timeline value issued at the last such read. TotK asks for its one-pixel readbacks (main+0x407ed8 on 1.4.3, see
+// above) with a single point drawn early in the frame (about the 8th of 176 passes) whose vertex shader writes a
+// 64-byte slot of a ring of 256. A chunked replay (TOTK_REPLAY_WORKERS) notes that write on a worker thread, where its
+// part is not known (vk_sync_parts_untracked), so the read waited for the whole frame on the GPU: 2.6 s in 40 s at
+// 1440p uncapped on the Hyrule field, about twice the stutters of the one-thread replay. vk_exec.c records a
+// submission that binds a small storage buffer in one of these pages on one thread (count_ops), where the write keeps
+// its part. Entries expire after RB_AGE values without a read that waited; a page the pool later uses for something
+// else costs a submission on one thread at most.
+#define RB_N 32
+#define RB_AGE 8192
+static uint64_t rb_page[RB_N], rb_at[RB_N];   // page number + 1 (0: free) and value; written under aw_lock, read lock-free
+
+static void rb_note(uint64_t addr, uint64_t size, uint64_t now) {
+    if (!size) return;
+    plat_mutex_lock(&aw_lock);
+    for (uint64_t p = addr >> 12; p <= (addr + size - 1) >> 12; p++) {
+        int e = 0;   // the page's entry, else the oldest
+        for (int i = 0; i < RB_N; i++) {
+            if (rb_page[i] == p + 1) { e = i; break; }
+            if (rb_at[i] < rb_at[e]) e = i;
+        }
+        __atomic_store_n(&rb_at[e], now, __ATOMIC_RELAXED);
+        __atomic_store_n(&rb_page[e], p + 1, __ATOMIC_RELAXED);
+    }
+    plat_mutex_unlock(&aw_lock);
+}
+
+static int rb_hit(uint64_t addr, uint64_t size, uint64_t now) {
+    if (!size || size > 4096) return 0;
+    uint64_t first = (addr >> 12) + 1, last = ((addr + size - 1) >> 12) + 1;
+    for (int i = 0; i < RB_N; i++) {
+        uint64_t p = __atomic_load_n(&rb_page[i], __ATOMIC_RELAXED);
+        if (p && p >= first && p <= last && __atomic_load_n(&rb_at[i], __ATOMIC_RELAXED) + RB_AGE >= now) return 1;
+    }
+    return 0;
+}
+
+int vk_mem_readback_page(uint64_t addr, uint64_t size) {
+    return vk_ahead_g.read_seq && rb_hit(addr, size, vk_sync_issued());
+}
+
+// Whether a submission with a readback slot goes on one thread, from what the slot's read costs when it does not: the
+// running average (a quarter weight to the newest) of the waits of reads whose writer was chunked (part not known). On
+// one thread the replay of such a frame takes about 1.3 ms more (4.3 instead of 3.0 ms on the field at 720p): that pays
+// off only where the chunked read waits longer, as where the GPU limits (5.5 ms on average at 1440p, 2.6 s in 40 s);
+// where the CPU limits it waits 0.6 ms on average with single waits up to 3 ms, and the frame is better chunked (a
+// bound of 1.5 ms with half weight let those single waits flip it: -3.5 % on the 1 % low). Every RB_PROBE-th such
+// submission stays chunked, so the average follows the scene.
+#define RB_SEQ_NS 2500000
+#define RB_PROBE 16
+typedef struct { uint64_t ema_ns; uint32_t n; } RbCost;
+static RbCost rb_cost;   // aw_lock
+
+static void rb_cost_wait(RbCost *k, uint64_t ns) { k->ema_ns = (3 * k->ema_ns + ns) / 4; }
+
+static int rb_cost_one_thread(RbCost *k) {
+    int probe = ++k->n % RB_PROBE == 0;
+    return k->ema_ns > RB_SEQ_NS && !probe;
+}
+
+int vk_mem_readback_one_thread(void) {
+    plat_mutex_lock(&aw_lock);
+    int one = rb_cost_one_thread(&rb_cost);
+    plat_mutex_unlock(&aw_lock);
+    return one;
+}
+
 static void ahead_read(uint64_t addr, uint64_t size) {
     uint64_t g = nvn_sync_ahead_guard();
     if (!g) return;
@@ -1662,12 +1731,18 @@ static void ahead_read(uint64_t addr, uint64_t size) {
     if (known || !w || wait) *e = (SRead){addr, size, now};
     plat_mutex_unlock(&shadow_lock);
     if (!wait) return;
+    if (vk_ahead_g.read_seq) rb_note(addr, size, now);
     uint64_t t0 = qpc();
     {
         NVN_BLOCKING();
         vk_sync_part_wait(seq, wait);
     }
     uint64_t dt = qpc() - t0, last = seq ? vk_sync_last_part(wait) : 0;
+    if (vk_ahead_g.read_seq && !seq && rb_hit(addr, size, now)) {   // a chunked readback writer: what chunks cost here
+        plat_mutex_lock(&aw_lock);
+        rb_cost_wait(&rb_cost, dt);
+        plat_mutex_unlock(&aw_lock);
+    }
     ah_time(&ah_rd_waits, &ah_rd_ns, &ah_rd_max, dt);
     if (seq && seq < last) ah_time(&ah_rd_early_n, &ah_rd_early_ns, NULL, dt);
 }
@@ -1675,6 +1750,49 @@ static void ahead_read(uint64_t addr, uint64_t size) {
 // --probe-vkmem: the pending-write list with values no submission has: the newest overlapping writer below a bound,
 // pruning at completion, and a full list joining a write into its nearest entry, which still covers it. The list is
 // restored after. 0: passed, else the failed check.
+// --probe-vkmem: the readback pages of TOTK_SYNC_AHEAD_READ_SEQ: a noted page matches a small range anywhere in it,
+// not one in the next page, a range over 4 KiB or a page past RB_AGE values; a full table keeps the newest pages. The
+// table is restored after. 0: passed, else the failed check.
+int vk_mem_readback_selftest(void) {
+    static uint64_t sp[RB_N], sa[RB_N];
+    memcpy(sp, rb_page, sizeof sp), memcpy(sa, rb_at, sizeof sa);
+    memset(rb_page, 0, sizeof rb_page), memset(rb_at, 0, sizeof rb_at);
+    uint64_t a = 0x7000000000ull, now = 100000;
+    int bad = 0;
+    rb_note(a + 0x40, 64, now);
+    if (!rb_hit(a + 0xfc0, 64, now)) bad = 1;                    // the same page, another slot
+    else if (rb_hit(a + 0x1000, 64, now)) bad = 2;               // the next page
+    else if (rb_hit(a, 0x2000, now)) bad = 3;                    // too large to be a readback slot
+    else if (!rb_hit(a + 0xff0, 0x20, now)) bad = 4;             // straddles into the noted page
+    else if (rb_hit(a + 0x40, 64, now + RB_AGE + 1)) bad = 5;    // expired
+    if (!bad) {
+        for (int i = 0; i < RB_N; i++) rb_note(a + 0x100000 + (uint64_t)i * 0x1000, 64, now + 1 + (uint64_t)i);
+        if (rb_hit(a + 0x40, 64, now + RB_N)) bad = 6;          // the oldest page made room
+        else if (!rb_hit(a + 0x100000 + (RB_N - 1) * 0x1000ull, 64, now + RB_N)) bad = 7;
+    }
+    // the choice between chunks and one thread, from the waits of reads whose writer was chunked
+    RbCost k = {0};
+    if (!bad && rb_cost_one_thread(&k)) bad = 8;                // nothing measured: chunks
+    if (!bad) {
+        k.n = 0;
+        for (int i = 0; i < 4; i++) rb_cost_wait(&k, 5500000);   // whole-frame waits (the GPU limits): one thread
+        int one = 0;
+        for (int i = 1; i < RB_PROBE; i++) one += rb_cost_one_thread(&k);
+        if (one != RB_PROBE - 1) bad = 9;
+        else if (rb_cost_one_thread(&k)) bad = 10;               // every RB_PROBE-th stays chunked to measure again
+    }
+    if (!bad) {
+        for (int i = 0; i < 8; i++) rb_cost_wait(&k, 600000);    // short waits again (the CPU limits): chunks
+        if (rb_cost_one_thread(&k)) bad = 11;
+        rb_cost_wait(&k, 3000000);                               // one longer wait among short ones: still chunks
+        if (!bad && rb_cost_one_thread(&k)) bad = 12;
+        k.ema_ns = RB_SEQ_NS + 1, k.n = 0;                       // just over the bound
+        if (!bad && !rb_cost_one_thread(&k)) bad = 13;
+    }
+    memcpy(rb_page, sp, sizeof sp), memcpy(rb_at, sa, sizeof sa);
+    return bad;
+}
+
 int vk_mem_ahead_selftest(void) {
     static AWrite saved[AW_N];
     plat_mutex_lock(&aw_lock);
@@ -4341,7 +4459,7 @@ void vk_mem_shutdown(void) {
     if (!c) return;
     vk_upload_flush(1);
     vk_queue_lock();
-    vkDeviceWaitIdle(c->device);
+    vk_sl.DeviceWaitIdle(c->device);
     vk_queue_unlock();
     vk_texture_shutdown();
     plat_rmutex_lock(&cmd_lock);

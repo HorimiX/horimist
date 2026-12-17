@@ -55,6 +55,7 @@
 #include "nvn_hmap.h"
 #include "platform/platform.h"
 #include "tex.h"
+#include "vk_dlssg.h"   // vk_sl: DLSS-G's Streamline sees every device wait
 
 enum { PW_SYNC, PW_LIBS, PW_JOB, PW_COMPUTE, PW_N };
 static void pw_note(int cause, uint64_t p0);   // drawing-thread pipeline time by cause (below, before MAX_WORKERS)
@@ -3687,7 +3688,7 @@ void vk_pipeline_shutdown(void) {
     workers_drain();   // jobs point at layouts and Pipe entries freed below
     vk_pipeline_save();
     plat_mutex_lock(&P.lock);
-    vkDeviceWaitIdle(P.device);
+    vk_sl.DeviceWaitIdle(P.device);
     for (int i = 0; i < PIPE_BUCKETS; i++) {
         for (Pipe *p = pipes[i], *n; p; p = n) {
             n = p->next;

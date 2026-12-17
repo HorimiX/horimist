@@ -14,6 +14,7 @@
 
 #include "host.h"
 #include "menu_blur_spv.h"
+#include "vk_dlssg.h"   // vk_sl: DLSS-G's Streamline sees every device wait
 
 #define SLOTS 8
 
@@ -86,7 +87,7 @@ static int ensure_images(VkCtx *c, uint32_t w, uint32_t h) {
     if (B.img[1] && B.w == w && B.h == h) return 1;
     // another crop size (a resolution change): earlier presents may still read the old images
     vk_queue_lock();
-    vkDeviceWaitIdle(c->device);
+    vk_sl.DeviceWaitIdle(c->device);
     vk_queue_unlock();
     free_images(c);
     for (int i = 0; i < 2; i++) {

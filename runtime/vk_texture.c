@@ -62,6 +62,7 @@ typedef struct Tex {
     uint8_t listed;               // in owned[]
     uint8_t eager_cand;           // in eager_c[]: rendered by the value being recorded, snapshot not taken yet
     struct EagerSnap *eager;      // wb_eager: the staging copy of the image that value eager->value ended with
+    struct EagerSnap *eager_prev; // TOTK_WB_LAG: the snapshot before eager, kept while the GPU may still write eager
     uint64_t wb_last;             // wb_eager: gpu_fence of the newest render a write-back took (0: never written back)
     uint8_t *snap;                // a texture that fills no page: its storage bytes when the GPU write was recorded
     uint32_t wt_n;                // WriteTexels into the storage since the last upload
@@ -370,6 +371,40 @@ static int shadow_scale(void) {
         scale = s;
     }
     return scale;
+}
+
+// TOTK_SHADOW_FAR_SCALE (auto or 1 to 4, at most TOTK_SHADOW_SCALE): the scale of the 3rd and 4th sun cascades, the
+// layers 2 and 3 of a scaled 4-layer shadow map. A cascade pass costs about its area, whatever its draw count (about
+// 0.35 ms per layer at 8192x8192 on the test machine), and the far cascades, which cover the ground from about 40 m on
+// at TOTK_SHADOW_RANGE 100, show little of the extra texels. Their passes keep the image and draw into its top-left part at this scale (vk_shadow_layer_scale, read
+// by vk_exec.c resolve_target), and every shader sample of a 4-layer shadow array takes its UV into that part
+// (translator patch 0018, with vk_shadow_layer_uv in the support buffer). auto: half of TOTK_SHADOW_SCALE, at least 1.
+static int shadow_far_scale(void) {
+    static int far = -1;
+    if (far < 0) {
+        int s = shadow_scale(), f = s / 2;
+        const char *v = cfg_value("TOTK_SHADOW_FAR_SCALE");
+        if (strcmp(v, "auto")) f = cfg_int("TOTK_SHADOW_FAR_SCALE");
+        f = f < 1 ? 1 : f > s ? s : f;
+        if (f < s) rt_log("vk: far sun cascades (3rd and 4th) at scale %d of %d", f, s);
+        far = f;
+    }
+    return far;
+}
+
+// The scale a render pass into layers [base, base + layers) of img draws at: the far scale for the far cascades of a
+// scaled 4-layer shadow map, else the image's own (1 for any other image).
+int vk_shadow_layer_scale(const VkTexImage *img, uint32_t base, uint32_t layers) {
+    int s = img->scale ? img->scale : 1;
+    if (s > 1 && img->layers == 4 && base >= 2 && base + layers <= 4) return shadow_far_scale();
+    return s;
+}
+
+// The support buffer's shadow_layer_uv (translator patch 0018): each sun cascade's share of its layer's side.
+void vk_shadow_layer_uv(float out[4]) {
+    int s = shadow_scale(), f = shadow_far_scale();
+    out[0] = out[1] = 1.0f;
+    out[2] = out[3] = s > 1 ? (float)f / (float)s : 1.0f;
 }
 
 static int shadow_scale_of(const nvn_texdesc *d, const TexVkFormat *f, uint32_t samples, int mirrored) {
@@ -1582,6 +1617,15 @@ static uint64_t eager_logged;      // fallbacks logged one by one, up to EAGER_L
 // stall wb_eager removes; counted with wb_eager = 0 too while frame-ahead is in effect, so both settings compare (tex_lock).
 static uint64_t wb_block_n, wb_block_ns, wb_block_max_ns;
 static int wb_count_blocks;   // frame-ahead in effect: the exit line is written whatever wb_eager is
+// TOTK_WB_LAG (env only, 1 by default; on only with wb_eager and frame-ahead in effect). A small target the game renders
+// every frame always has its newest render in the frame just submitted, past the value the frame wait waits for, so the
+// fence write-back never took it; vk_texture_oneshot then made every 17th frame wait wait for the whole frame on the
+// GPU to send it back (TotK's 128x128 grass map: 292 of the 456 waits in 40 s on the Hyrule field at 1440p, 40 of its
+// 46 stutters). With the switch the fence write-back sends such a target back from the snapshot of the frame before
+// (vk_texture_write_back_small, lag_pick), at every frame wait and without a wait: the CPU sees it one frame late, as
+// targets read every frame do with frame-ahead, instead of up to 16 frames late.
+static int wb_lag = -1;
+static uint64_t lag_taken, lag_rewritten;   // tex_lock: write-backs of the frame before, and those skipped
 enum { EAGER_LOG_MAX = 20 };
 
 static void eager_release(Tex *e);
@@ -1593,6 +1637,15 @@ static void wb_eager_init(void) {
     wb_eager = want != EAGER_OFF && !wb_count_blocks ? EAGER_OFF : want;
     if (want != EAGER_OFF && wb_eager == EAGER_OFF)
         rt_log("vk: wb_eager: off, frame-ahead (sync_ahead) is not in effect");
+    wb_lag = wb_eager > EAGER_OFF && rt_knob("WB_LAG", "1");
+    if (wb_eager > EAGER_OFF)
+        rt_log("vk: wb_lag %d: small targets rendered every frame go back with the frame before at each frame wait",
+               wb_lag);
+}
+
+static int lag_on(void) {
+    if (wb_eager < 0) wb_eager_init();
+    return wb_lag > 0;
 }
 
 // tex_lock held, in vk_texture_gpu_written: e was rendered by the value being recorded and will be written back.
@@ -2304,6 +2357,7 @@ static int wb_region(const Tex *e, uint32_t lv, uint32_t ly, Region *g, NVNcopyR
 // p has room for levels * layers parts (wb_dims of the target when it was made), np of them are in use.
 struct EagerSnap {
     uint64_t value;
+    uint32_t gen;   // TOTK_WB_LAG: the target's gpu_gen when the snapshot was recorded (the render it copies)
     uint32_t levels, layers;
     int np;
     EagerPart *p;
@@ -2320,7 +2374,8 @@ static void eager_free_snap(struct EagerSnap *z) {
 // tex_lock held: frees e's snapshot, if any, through the deferred path.
 static void eager_release(Tex *e) {
     eager_free_snap(e->eager);
-    e->eager = NULL;
+    eager_free_snap(e->eager_prev);
+    e->eager = e->eager_prev = NULL;
 }
 
 // tex_lock held, from destroy_tex and vk_texture_release.
@@ -2369,17 +2424,28 @@ static void eager_snapshot(VkCommandBuffer cb, Tex *e, uint64_t fence, int *open
     uint32_t levels, layers;
     wb_dims(e, &levels, &layers);
     struct EagerSnap *z = e->eager;
-    int inplace = z && z->levels == levels && z->layers == layers && z->value <= vk_sync_fence_done();
+    uint64_t done = vk_sync_fence_done();
+    int inplace;
+    if (lag_on() && z) {
+        // TOTK_WB_LAG: the current snapshot becomes the previous one, which the fence write-back may still take; the
+        // new one reuses the old previous one if the GPU is done with it, else that one goes.
+        struct EagerSnap *p = e->eager_prev;
+        e->eager_prev = z;
+        inplace = p && p->levels == levels && p->layers == layers && p->value <= done;
+        if (inplace) z = e->eager = p;
+        else eager_free_snap(p), z = e->eager = NULL;
+    } else inplace = z && z->levels == levels && z->layers == layers && z->value <= done;
     int old_np = inplace ? z->np : 0;
     uint64_t old_value = inplace ? z->value : 0;
     if (!inplace) {
-        eager_release(e);
+        if (z) eager_release(e);
         z = calloc(1, sizeof *z);
         if (!z || !(z->p = calloc((size_t)levels * layers, sizeof *z->p))) rt_fatal("vk: out of memory for a write-back snapshot");
         z->levels = levels, z->layers = layers;
         e->eager = z;
     }
     z->value = fence;
+    z->gen = e->gpu_gen;
     z->np = 0;
     for (uint32_t lv = 0; lv < levels; lv++)
         for (uint32_t ly = 0; ly < layers; ly++) {
@@ -2410,6 +2476,50 @@ static void eager_snapshot(VkCommandBuffer cb, Tex *e, uint64_t fence, int *open
     eager_snapshots++;
 }
 
+// TOTK_WB_LAG: of a target's two snapshots, the one a fence write-back at `fence` takes for a target whose newest
+// render is past `fence`: the newest finished (value at most `done`) at most `fence` and newer than the last
+// write-back; NULL: none.
+static const struct EagerSnap *lag_pick(const struct EagerSnap *a, const struct EagerSnap *b, uint64_t fence,
+                                        uint64_t done, uint64_t wb_last) {
+    const struct EagerSnap *best = NULL;
+    const struct EagerSnap *c[2] = {a, b};
+    for (int i = 0; i < 2; i++)
+        if (c[i] && c[i]->value <= fence && c[i]->value <= done && c[i]->value > wb_last &&
+            (!best || c[i]->value > best->value))
+            best = c[i];
+    return best;
+}
+
+// tex_lock held: copies snapshot z of e into e's storage (write_back_n's path for a snapshot part).
+static void lag_write(Tex *e, const struct EagerSnap *z) {
+    for (int j = 0; j < z->np; j++) {
+        const EagerPart *q = &z->p[j];
+        size_t bytes = q->g.img * (size_t)q->g.nz;
+        uint8_t *buf = malloc(bytes);
+        if (!buf) {
+            vk_oom_release();
+            buf = rt_realloc_wait(NULL, bytes, "vk: texture write-back buffer");
+        }
+        if (!buf) rt_fatal("vk: out of memory for a texture write-back");
+        texels_read_rows(e, &q->g, &q->t, buf);
+        storage_texels(&e->t, &q->g, &q->r, buf, 1);
+        free(buf);
+    }
+}
+
+// --probe-vkmem: lag_pick on made-up snapshots. 0: passed, else the failed check.
+int vk_texture_wb_lag_selftest(void) {
+    struct EagerSnap cur = {.value = 20}, prev = {.value = 18};
+    if (lag_pick(&cur, &prev, 19, 19, 16) != &prev) return 1;   // the current in flight: the frame before
+    if (lag_pick(&cur, &prev, 19, 19, 18)) return 2;            // already written back
+    if (lag_pick(&cur, &prev, 17, 19, 16)) return 3;            // past the value waited for
+    if (lag_pick(&cur, &prev, 25, 25, 10) != &cur) return 4;    // both finished: the newer
+    if (lag_pick(NULL, &prev, 19, 19, 0) != &prev) return 5;    // one snapshot only
+    if (lag_pick(&cur, &prev, 19, 25, 16) != &prev) return 6;   // the current finished but past `fence`
+    if (lag_pick(&prev, &cur, 19, 19, 16) != &prev) return 7;   // either order
+    return 0;
+}
+
 void vk_texture_eager_record(VkCommandBuffer cb, uint64_t fence) {
     if (!__atomic_load_n(&neager_c_seen, __ATOMIC_ACQUIRE)) return;
     lock();
@@ -2437,6 +2547,9 @@ void vk_texture_eager_log(void) {
            (unsigned long long)wb_block_n, (double)wb_block_ns / 1e6, (double)wb_block_max_ns / 1e6,
            wb_eager == EAGER_CHECK ? "check, the compare reads included" : wb_eager == EAGER_ON ? "1" : "0");
     if (wb_eager <= EAGER_OFF) return;
+    if (wb_lag > 0)
+        rt_log("vk: wb_lag: %llu write-backs of the frame before, %llu skipped (storage rewritten since that render)",
+               (unsigned long long)lag_taken, (unsigned long long)lag_rewritten);
     rt_log("vk: wb_eager: %llu snapshots, %llu taken without a wait, %llu fell back to the blocking path (%llu staging buffers allocated)",
            (unsigned long long)eager_snapshots, (unsigned long long)eager_taken, (unsigned long long)eager_fallback,
            (unsigned long long)eager_allocs);
@@ -2693,10 +2806,11 @@ void vk_texture_write_back_small(uint64_t fence) {
     wb_cfg_init();
     __atomic_store_n(&small_pending, 0, __ATOMIC_RELAXED);
     plat_mutex_lock_shared(&owned_lock);
-    int n = 0, later = 0;
+    int n = 0, later = 0, nlag = 0, lag = lag_on();
     for (int i = 0; i < nowned; i++) n += owned[i]->gpu_dirty && wb_wanted(owned[i]);
-    Tex **hit = n ? malloc(sizeof *hit * (size_t)n) : NULL;
+    Tex **hit = n ? malloc(sizeof *hit * (size_t)n * 2) : NULL;   // the hits, then the targets rendered past fence
     if (n && !hit) rt_fatal("vk: out of memory for a texture write-back");
+    Tex **lagv = hit + n;
     n = 0;
     for (int i = 0; i < nowned; i++) {
         Tex *e = owned[i];
@@ -2708,8 +2822,10 @@ void vk_texture_write_back_small(uint64_t fence) {
             }
             continue;
         }
-        if (e->gpu_fence > fence) later = 1;
-        else {
+        if (e->gpu_fence > fence) {
+            later = 1;
+            if (lag && (e->eager || e->eager_prev)) lagv[nlag++] = e;
+        } else {
             if (wb_trace && e->t.L.size > WB_SMALL_DEFAULT) wb_note(e, 0);
             hit[n++] = e;
         }
@@ -2717,6 +2833,31 @@ void vk_texture_write_back_small(uint64_t fence) {
     plat_mutex_unlock_shared(&owned_lock);
     if (wb_eager > EAGER_OFF) eager_sweep(fence);
     if (later) __atomic_store_n(&small_pending, 1, __ATOMIC_RELEASE);
+    if (nlag) {   // TOTK_WB_LAG: the frame before of targets rendered past fence, from their finished snapshot
+        uint64_t done = vk_sync_fence_done(), fr = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
+        for (int i = 0; i < nlag; i++) {
+            Tex *e = lagv[i];
+            const struct EagerSnap *z = lag_pick(e->eager, e->eager_prev, fence, done, e->wb_last);
+            if (!z) continue;
+            uint32_t now;
+            if (storage_rewritten(e, z->gen, &now) == 1) {   // the game wrote the storage since that render
+                lag_rewritten++;
+                continue;
+            }
+            lag_write(e, z);
+            lag_taken++;
+            e->wb_last = z->value;
+            // That copy is a CPU write to the storage: the generations of the newer render and snapshot are taken
+            // again after it, so the next write-back does not take it for the game rewriting the storage. No game
+            // write came between: storage_rewritten above found none since the older render.
+            storage_rewritten(e, 0, &now);
+            e->gpu_gen = now;
+            if (e->eager) e->eager->gen = now;
+            if (e->eager_prev) e->eager_prev->gen = now;
+            if (vk_ahead_g.oneshot) oneoff_streaming(e->pub.addr, fr, 1);
+            if (vk_ahead_on) vk_ahead_small(e->pub.addr, z->value);
+        }
+    }
     int k = 0;
     for (int i = 0; i < n; i++) {
         uint32_t now;

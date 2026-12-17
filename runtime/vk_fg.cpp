@@ -22,6 +22,7 @@
 // The present (vk_backend.c present_pair) shows it before the frame, through vk_fg_present_gen (TOTK_FG_TEST shows it, or
 // the picture before the HUD, in place of the frame instead, for checks only).
 #include "vk_fg.h"
+#include "vk_dlssg.h"
 #include "vk_fsr3.h"
 
 #include <malloc.h>
@@ -208,7 +209,7 @@ extern "C" void vk_fg_release(void) {
     VkCtx *c = vk_ctx();
     if (!c || !c->device) return;
     if (!g.live && !g.scratch_shared && !g.hl_srgb.img && !g.qp) return;
-    vkDeviceWaitIdle(c->device);
+    vk_sl.DeviceWaitIdle(c->device);
     vk_fg_exit_log();
     if (g.live) rt_log("fg: frame interpolation contexts destroyed");
     sdk_destroy();
@@ -262,11 +263,16 @@ extern "C" VkFgEngine vk_fg_engine(void) {
     unsigned v = cfg_version();
     if (__atomic_load_n(&seen, __ATOMIC_ACQUIRE) != v + 1) {
         const char *s = cfg_value("TOTK_FRAME_GEN");
-        int n = !strcmp(s, "fsr3") ? VK_FG_FSR3 : VK_FG_OFF;
+        // a run started with frame_gen = dlssg has Streamline in its swapchain path: FSR 3 waits for the restart the
+        // menu asks for (vk_dlssg_requested)
+        int n = !strcmp(s, "fsr3") && !vk_dlssg_requested() ? VK_FG_FSR3 : VK_FG_OFF;
         static char said[16];
         if (strncmp(said, s, sizeof said - 1)) {
             snprintf(said, sizeof said, "%s", s);
-            if (n == VK_FG_OFF && strcmp(s, "off")) rt_log("fg: frame_gen = %s is not off or fsr3: off", s);
+            if (n == VK_FG_OFF && !strcmp(s, "fsr3"))
+                rt_log("fg: frame_gen = fsr3 after a restart: this run started with dlssg (Streamline is in its present path)");
+            else if (n == VK_FG_OFF && strcmp(s, "off") && strcmp(s, "dlssg"))   // dlssg: vk_dlssg.cpp
+                rt_log("fg: frame_gen = %s is not off, fsr3 or dlssg: off", s);
             else if (seen) rt_log("fg: frame_gen = %s", s);
         }
         e = n;
@@ -493,7 +499,7 @@ static bool images_for(VkCommandBuffer cb, uint32_t w, uint32_t h) {
     if (g.hl_srgb.img) {
         vk_present_drain();
         vk_queue_lock();
-        vkDeviceWaitIdle(c->device);
+        vk_sl.DeviceWaitIdle(c->device);
         vk_queue_unlock();
         g.show_out = g.show_hl = VK_NULL_HANDLE;
     }
@@ -555,7 +561,7 @@ extern "C" int vk_fg_prepare(VkCommandBuffer cb, const VkFgScene *s) {
         // what the old contexts recorded is queued or submitted: every submission done before they go
         VkCtx *c = vk_ctx();
         vk_queue_lock();
-        vkDeviceWaitIdle(c->device);
+        vk_sl.DeviceWaitIdle(c->device);
         vk_queue_unlock();
         sdk_destroy();
         if (!create(c, &want)) {

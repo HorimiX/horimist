@@ -1305,7 +1305,7 @@ class FontsTest(unittest.TestCase):
     def test_all_steps_order(self):
         self.assertEqual([s.id for s in steps.all_steps()],
                          ['check', 'kit', 'fonts', 'extract', 'lift', 'compile', 'prepare', 'pc_prompts', 'shapes', 'dlss',
-                          'fsr', 'cleanup'])
+                          'dlssg', 'fsr', 'cleanup'])
 
     def test_noto_set_in_the_install_folder(self):
         self.assertEqual(steps.Fonts().run(self.ctx), {'files': 6})
@@ -1665,6 +1665,146 @@ class DlssTest(unittest.TestCase):
         self.ctx.host = {'devices': [{'name': 'AMD Radeon RX 7800 XT', 'api': [1, 3, 0], 'type': 2}]}
         self.assertEqual(steps.Dlss().run(self.ctx), {'skipped': 'no_rtx'})
         self.assertEqual(self.warnings(), [])
+
+
+class DlssgTest(unittest.TestCase):
+    """The DLSS-G step: the six Streamline files read out of NVIDIA's SDK zip by HTTP ranges, not the whole zip."""
+
+    NAMES = ('sl.interposer.dll', 'sl.common.dll', 'sl.dlss_g.dll', 'sl.reflex.dll', 'sl.pcl.dll', 'nvngx_dlssg.dll')
+
+    def setUp(self):
+        import random
+        import zipfile
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.dest, temp = base / 'dest', base / 'temp'
+        self.dest.mkdir()
+        temp.mkdir()
+        rnd = random.Random(7)
+        self.content = {n: n.encode() * 3000 for n in self.NAMES}
+        self.zip = base / 'streamline-sdk.zip'
+        with zipfile.ZipFile(self.zip, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('bin/x64/development/sl.common.dll', b'development build')   # same name, another folder
+            z.writestr('docs/filler.bin', rnd.randbytes(6 << 20), zipfile.ZIP_STORED)   # the rest of the SDK
+            for n, b in self.content.items():
+                z.writestr('bin/x64/' + n, b)
+        self.saved = steps.SL_URL, steps.SL_ZIP_SIZE, steps.SL_FILES
+        steps.SL_URL = 'https://example.invalid/streamline-sdk.zip'
+        steps.SL_ZIP_SIZE = self.zip.stat().st_size
+        steps.SL_FILES = tuple((n, len(b), hashlib.sha256(b).hexdigest()) for n, b in self.content.items())
+        rtx = {'devices': [{'name': 'NVIDIA GeForce RTX 5070', 'api': [1, 4, 0], 'type': 2}]}
+        self.ctx = SimpleNamespace(dest=self.dest, temp=temp, host=rtx, reporter=Reporter(out=io.StringIO()),
+                                   options=SimpleNamespace(dlss=True))
+        self.served = 0
+
+    def tearDown(self):
+        steps.SL_URL, steps.SL_ZIP_SIZE, steps.SL_FILES = self.saved
+        self.ctx.reporter.close()
+        self.tmp.cleanup()
+
+    def server(self, honour_range=True):
+        """urlopen of a server that answers Range requests from the test zip, counting the bytes it sends."""
+        data = self.zip.read_bytes()
+        test = self
+
+        def urlopen(req, timeout=None):
+            rng = req.get_header('Range') if honour_range else None
+            if rng:
+                a, b = (int(x) for x in rng.split('=')[1].split('-'))
+                body = data[a:b + 1]
+                r = io.BytesIO(body)
+                r.status, r.headers = 206, {'Content-Range': f'bytes {a}-{a + len(body) - 1}/{len(data)}'}
+            else:
+                body = data
+                r = io.BytesIO(body)
+                r.status, r.headers = 200, {}
+            test.served += len(body)
+            r.__enter__ = lambda: r
+            return r
+        return urlopen
+
+    def run_step(self, **kw):
+        with mock.patch.object(steps.urllib.request, 'urlopen', side_effect=self.server(**kw)):
+            return steps.Dlssg().run(self.ctx)
+
+    def warnings(self):
+        return [json.loads(line)['id'] for line in self.ctx.reporter.out.getvalue().splitlines()
+                if json.loads(line)['type'] == 'warning']
+
+    def test_off_without_the_option(self):
+        self.ctx.options.dlss = False
+        self.assertEqual(self.run_step(), {})
+        self.assertEqual(list(self.dest.iterdir()), [])
+
+    def test_installs_the_six_files_reading_a_part_of_the_zip(self):
+        rec = self.run_step()
+        self.assertEqual(rec, {'installed': steps.SL_VERSION})
+        for n, b in self.content.items():
+            self.assertEqual((self.dest / n).read_bytes(), b, n)
+        self.assertLess(self.served, steps.SL_ZIP_SIZE // 2)   # the 6 MiB filler is never fetched whole
+        self.assertFalse(list(self.ctx.temp.iterdir()))
+        self.assertTrue(steps.Dlssg().current(self.ctx, rec))
+        (self.dest / 'sl.pcl.dll').unlink()
+        self.assertFalse(steps.Dlssg().current(self.ctx, rec))
+
+    def test_a_server_ignoring_ranges_fails_without_reading_the_whole_zip_into_the_folder(self):
+        self.assertEqual(self.run_step(honour_range=False), {'failed': True})
+        self.assertEqual(list(self.dest.iterdir()), [])
+        self.assertEqual(self.warnings(), ['warn.dlssg_download_failed'])
+
+    def test_another_release_zip_fails(self):
+        steps.SL_ZIP_SIZE += 1
+        self.assertEqual(self.run_step(), {'failed': True})
+        self.assertEqual(list(self.dest.iterdir()), [])
+        self.assertEqual(self.warnings(), ['warn.dlssg_download_failed'])
+
+    def test_a_wrong_file_installs_none_of_them(self):
+        n, size, _ = steps.SL_FILES[3]
+        steps.SL_FILES = steps.SL_FILES[:3] + ((n, size, '0' * 64),) + steps.SL_FILES[4:]
+        rec = self.run_step()
+        self.assertEqual(rec, {'failed': True})
+        self.assertEqual(list(self.dest.iterdir()), [])
+        self.assertFalse(list(self.ctx.temp.iterdir()))
+        self.assertFalse(steps.Dlssg().current(self.ctx, rec))
+
+    def test_completes_a_partial_install(self):
+        (self.dest / 'sl.common.dll').write_bytes(self.content['sl.common.dll'])
+        self.assertEqual(self.run_step(), {'installed': steps.SL_VERSION})
+        self.assertTrue(all((self.dest / n).is_file() for n in self.NAMES))
+
+    def test_keeps_the_players_streamline(self):
+        (self.dest / 'sl.interposer.dll').write_bytes(b'newer')
+        self.assertEqual(self.run_step(), {'kept': True})
+        self.assertEqual((self.dest / 'sl.interposer.dll').read_bytes(), b'newer')
+        self.assertFalse((self.dest / 'sl.common.dll').exists())
+        self.assertEqual(self.warnings(), ['warn.dlssg_kept'])
+
+    def test_a_removed_kept_file_is_downloaded_again(self):
+        for n, b in self.content.items():
+            (self.dest / n).write_bytes(b)
+        (self.dest / 'nvngx_dlssg.dll').write_bytes(b'players own')
+        rec = self.run_step()
+        self.assertEqual(rec, {'kept': True})
+        self.assertTrue(steps.Dlssg().current(self.ctx, rec))
+        (self.dest / 'nvngx_dlssg.dll').unlink()   # the five pinned files are left: the sixth comes back
+        self.assertFalse(steps.Dlssg().current(self.ctx, rec))
+        self.assertEqual(self.run_step(), {'installed': steps.SL_VERSION})
+
+    def test_a_broken_member_warns(self):
+        import zlib
+        with mock.patch.object(steps.zipfile.ZipFile, 'open', side_effect=zlib.error('invalid stored block lengths')):
+            self.assertEqual(self.run_step(), {'failed': True})
+        self.assertEqual(self.warnings(), ['warn.dlssg_download_failed'])
+
+    def test_skipped_without_an_rtx_gpu(self):
+        self.ctx.host = {'devices': [{'name': 'AMD Radeon RX 7800 XT', 'api': [1, 3, 0], 'type': 2}]}
+        self.assertEqual(self.run_step(), {'skipped': 'no_rtx'})
+        self.assertEqual(self.served, 0)
+
+    def test_the_pinned_files_are_the_ones_the_launcher_checks(self):
+        rs = (ROOT / 'launcher' / 'src' / 'installs.rs').read_text(encoding='utf-8')
+        listed = re.search(r'DLSSG_FILES: \[&str; 6\] =\s*\[(.*?)\]', rs, re.S).group(1)
+        self.assertEqual(sorted(re.findall(r'"([^"]+)"', listed)), sorted(n for n, _, _ in self.saved[2]))
 
 
 class HostProbeTest(unittest.TestCase):

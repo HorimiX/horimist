@@ -30,9 +30,9 @@ const GROUPS = [
   {key: 'g_translate', steps: ['lift']},
   {key: 'g_compile', steps: ['compile']},
   {key: 'g_shaders', steps: ['prepare', 'pc_prompts', 'shapes']},
-  {key: 'g_finish', steps: ['dlss', 'fsr', 'cleanup']},
+  {key: 'g_finish', steps: ['dlss', 'dlssg', 'fsr', 'cleanup']},
 ];
-const WEIGHT = {check: 2, kit: 1, fonts: 1, extract: 12, lift: 20, compile: 20, prepare: 35, pc_prompts: 2, shapes: 4, dlss: 1, fsr: 1, cleanup: 1};
+const WEIGHT = {check: 2, kit: 1, fonts: 1, extract: 12, lift: 20, compile: 20, prepare: 35, pc_prompts: 2, shapes: 4, dlss: 1, dlssg: 1, fsr: 1, cleanup: 1};
 // Message parameters whose raw values the catalog names (installer/guilogic.py PARAM_NAMES).
 const PARAM_NAMES = {lang: 'lang.', known: 'lang.', step: 'step.', input: 'param.input.'};
 // Errors a resume (which names only the folder) can end on that the wizard answers: game files the extraction needs

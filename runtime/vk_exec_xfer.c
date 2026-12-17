@@ -458,6 +458,15 @@ static int sub_resolve(const tex_t *t, const view_t *v, int has_v, const NVNcopy
     s->layer0 = has_v && v->set_layers ? v->min_layer : 0;
     uint32_t lw = max1(img->width >> s->level), lh = max1(img->height >> s->level);
     int k = img->scale > 1 ? img->scale : 1;   // a larger shadow map: the game's region in its texels
+    // The far sun cascades of a 4-layer shadow map hold a smaller picture in the top-left part of their layers
+    // (vk_texture.c vk_shadow_layer_scale): a copy that reaches them would move the wrong texels. None was seen in TotK's
+    // frames; say so once if one comes.
+    if (k > 1 && img->layers == 4 && vk_shadow_layer_scale(img, 2, 2) != k &&
+        (uint32_t)s->layer0 + (uint32_t)r->zoffset + (r->depth > 0 ? (uint32_t)r->depth : 1u) > 2) {
+        static volatile int32_t said;
+        if (!__atomic_exchange_n(&said, 1, __ATOMIC_RELAXED))
+            rt_log("vk: a copy reaches the far sun cascades, drawn at TOTK_SHADOW_FAR_SCALE: its region is the full scale's");
+    }
     s->x = r->xoffset * k, s->y = r->yoffset * k, s->z = r->zoffset;
     s->nz = r->depth > 0 ? (uint32_t)r->depth : 1;
     s->w = r->width > 0 ? (uint32_t)r->width * k : defaults_to_level ? (s->x < (int32_t)lw ? lw - (uint32_t)s->x : 0) : 0;

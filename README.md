@@ -10,7 +10,7 @@
 >
 > The game is built from your files on your machine, so the result contains the game. It is for your own use. Do not share it.
 
-[Discord](https://discord.gg/v2ZReaD9nG) · [Releases](../../releases) · [Release notes](docs/release-notes-1.0.0-rc1.md)
+[Discord](https://discord.gg/v2ZReaD9nG) · [Releases](../../releases) · [Release notes](docs/release-notes-1.0.0-rc2.md)
 
 <p align="center">
   <img src="docs/images/launcher-build.png" width="49%" alt="The Horimist launcher: build your game">
@@ -23,7 +23,7 @@ Horimist turns your own dump of *Tears of the Kingdom* into a native PC game. It
 game's code is translated once, on your PC, into an x86-64 program with a Vulkan renderer. The Horimist launcher
 guides that build, then starts the game and manages its saves, mods, cheats and settings.
 
-Status: release candidate 1.0.0-rc1. The game is playable on Windows; visual bugs and crashes are
+Status: release candidate 1.0.0-rc2. The game is playable on Windows; visual bugs and crashes are
 still possible. Report them as issues ([CONTRIBUTING.md](CONTRIBUTING.md)) or on the [Discord](https://discord.gg/v2ZReaD9nG).
 
 ## What you need
@@ -49,14 +49,23 @@ Horimist does not provide, link to or help obtain game files, keys or firmware. 
 - AMD FSR 3.1 on any GPU, and AMD FSR 4 on Windows on the Radeon GPUs AMD's FSR SDK libraries support, in the same
   modes as DLSS: for FSR 4 the setup downloads AMD's signed FSR SDK libraries
   (github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, AMD FSR SDK license), ticked by default with an AMD GPU
+- Frame generation: AMD FSR 3 on any GPU, or NVIDIA DLSS frame generation (DLSS-G) on RTX 40 and newer, which also
+  works with DLSS and HDR (2x, and up to 6x on RTX 50). Horimist does not ship NVIDIA's DLLs: with the NVIDIA DLSS
+  option on, the setup reads them from NVIDIA's Streamline SDK 2.14.16 release on GitHub (about 8 MB of the 276 MB zip).
+  By hand: copy `sl.interposer.dll`, `sl.common.dll`, `sl.dlss_g.dll`, `sl.reflex.dll`, `sl.pcl.dll` and
+  `nvngx_dlssg.dll` from the zip's `bin/x64` (github.com/NVIDIA-RTX/Streamline/releases) next to `totk.exe`. Then pick
+  NVIDIA DLSS-G under Frame generation in the settings menu (F1) and restart. DLSS-G Auto picks the multiplier itself,
+  from none to the most the GPU allows, to reach a target rate such as the monitor's refresh rate
 - HDR10 output with peak, game and HUD brightness settings
 - Ultrawide monitors, 21:9 and 32:9 (2560x1080, 3440x1440, 3840x1600, 5120x2160, 3840x1080, 5120x1440, 7680x2160):
-  the camera sees the whole width; in 1.0.0-rc1 the HUD, the menus and the map stay in the middle 16:9, unstretched
+  the camera sees the whole width; in 1.0.0-rc2 the HUD, the menus and the map stay in the middle 16:9, unstretched
   (the layout that spread them over the width comes back in a later version)
 - Other screen shapes from 4:3 to 32:9, each with the camera and the interface in that shape: 16:10 (Steam Deck,
   handhelds), 3:2 (Surface, Framework), 4:3 (iPads, CRT monitors) and phones (19.5:9, 20:9) for streaming; on shapes
   narrower than 16:9 the view can keep the 16:9 width (`vert_plus`, off by default)
 - Anisotropic texture filtering up to 16x, for sharp ground into the distance
+- Sharper sun shadows at a lower cost: `shadow_scale` draws the shadow maps up to 4x larger, and `shadow_far_scale`
+  (half of it by default) draws the two far shadow layers smaller, where their extra detail barely shows
 - The Horimist launcher: guided build from your dump, Play, saves with play statistics and save profiles, mods,
   cheats, amiibos, quality presets, recommended settings for your PC, and a notice when a newer Horimist is out
   (it asks GitHub at start; turn it off in the launcher's Settings)
@@ -125,10 +134,10 @@ not asked for again. Settings are in the launcher, in the in-game menu (F1) and 
 
 ### Linux
 
-Not packaged for 1.0.0-rc1: the launcher is Windows only. The setup window and the game run on Linux; the AppImage
+Not packaged for 1.0.0-rc2: the launcher is Windows only. The setup window and the game run on Linux; the AppImage
 can be built from source ([docs/installer.md](docs/installer.md), "Linux release").
 
-## Known issues in 1.0.0-rc1
+## Known issues in 1.0.0-rc2
 
 - Ultrawide (21:9, 32:9): the 3D view uses the whole width, but the HUD, the menus and the map stay in the middle 16:9.
 - Discord Rich Presence needs a Discord application you register yourself (`discord_app_id` in `totk.ini`).
